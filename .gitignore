@@ -20,3 +20,5 @@
 !contracts/standard/test_contract.py
 !contracts/standard/examples.md
 !contracts/standard/policy.example.json
+!CONTRIBUTING.md
+!docs/releases-and-overlays.md

@@ -12,6 +12,13 @@ offline checks.
 | [Operator pilot](docs/operations.md) · [ADR 0001](docs/adr-0001.md) | Proxmox VE, isolated Linux VM and Authelia OIDC |
 | [Evaluation plan](contracts/standard/evaluation.md) | Proposed blind comparison, subject to separate approval |
 
+## Improvements in both directions
+
+Each installation can [contribute a neutral fix](CONTRIBUTING.md) and
+independently [adopt a verified release](docs/releases-and-overlays.md).
+Keep local contracts in independent private overlay repositories. Public
+forks are for public contributions only.
+
 The repository starts with its own history. The original RFC retains historical
 references to the earlier review location. New decisions belong in this
 project's [issue tracker](https://github.com/marcelrapold/agents-blueprint/issues). The implementation uses pinned
