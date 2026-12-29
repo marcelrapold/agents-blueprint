@@ -47,7 +47,22 @@ qualify the wider blueprint. No production use follows from these tests alone.
 
 ## What was observed
 
-**Independent network check for this change.** Docker 29.10.2 on Linux
+**Manifest v3 and offline tool checks.** A changed route retained the
+synthetic VM name, invalidated the old CLI confirmation and changed the
+configuration digest. A different ID could not claim the recorded VM.
+The broker reference check rejected a previous revision's workload proof
+under a newer tool ceiling even with the same instance and model. The
+[fixture suite](../test_grants.py) uses a simulated context and registry.
+A separate in-memory check used the pinned v1.1.2 `hermes_scope` module,
+the native rule parser, matcher and evaluator with injected rules, and a
+registration stub matching the native tool signature. For each home the
+isolated exact call returned a constant. Missing scope, the opposite home
+and modified final arguments failed. Adding a specific allow to the installed
+wildcard deny still returned deny. This did not exercise a real gateway,
+plugin loader, identity provider or external enforcement. See the
+[required checks before any live tool](operations.md#offline-tool-probe).
+
+**Independent network check for the preceding candidate.** Docker 29.10.2 on Linux
 with an already cached Python 3.14 image and synthetic HTTP server.
 On a temporary internal bridge, publishing to a loopback ephemeral port
 produced empty `docker port` output. The engine host network namespace

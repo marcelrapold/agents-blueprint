@@ -26,7 +26,7 @@ def cli(*args, ok=True):
 class Tests(unittest.TestCase):
     def setUp(self):
         self.c = p.read(EX)
-        self.c.update(template_sha256=p.digest(TEMPLATE.encode()),
+        self.c.update(instance_id="a"*24, template_sha256=p.digest(TEMPLATE.encode()),
                       issuer="https://auth.pilot.test", origin="https://web.pilot.test",
                       image="registry.pilot.test/hermes@sha256:" + "a"*64)
         self.c["route"].update(base_url="https://inference.pilot.test/v1", model="offline-v1")
@@ -75,7 +75,7 @@ class Tests(unittest.TestCase):
     def test_invalid_manifest(self):
         p.validate(self.c, True)
         for field, bad in [("vmid", True), ("vmid", 9000), ("bridge", "vmbr0"),
-                           ("image", "image:latest"), ("version", 3), ("issuer", "http://id.test"),
+                           ("image", "image:latest"), ("version", 4), ("issuer", "http://id.test"),
                            ("client", "-x"), ("operator", "*"), ("secret", "unexpected"),
                            ("origin", self.c["issuer"]), ("origin", "https://x.test/auth?abc"),
                            ("operator", "a\nb"), ("storage", "--force")]:
@@ -124,6 +124,48 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.calls[-1], ("qm", "start", "9501"))
         self.status = "running"
         self.assertEqual(self.host("start"), "already running")
+
+    def test_stable_instance_and_fresh_config_approval(self):
+        before = p.deployment_binding(self.c)
+        files = p.installed(self.c)
+        clone = p.plan(self.c, "clone")
+        self.occupied = [9501]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"synthetic.json"
+            path.write_text(p.dump(self.c))
+            old = cli("plan", str(path), "start")
+            self.c["route"]["model"] = "offline-v2"
+            path.write_text(p.dump(self.c))
+            new = cli("plan", str(path), "start")
+            self.assertEqual(old["steps"], new["steps"])
+            self.assertEqual(old["instance"], new["instance"])
+            self.assertNotEqual(old["confirm"], new["confirm"])
+            self.assertNotEqual(old["config_sha256"], new["config_sha256"])
+            self.assertIn("review", cli("apply", str(path), "start", "--confirm", old["confirm"], ok=False))
+        self.assertEqual(p.plan(self.c, "clone"), clone)
+        self.assertEqual(self.host("clone"), "already provisioned")
+        self.assertEqual(p.identity(self.c), before["instance"])
+        self.assertEqual(files[p.ROOT/"owner"], p.installed(self.c)[p.ROOT/"owner"])
+        self.assertNotEqual(files[p.ROOT/"config.sha256"], p.installed(self.c)[p.ROOT/"config.sha256"])
+        self.assertEqual(p.boundary(self.c)["config_sha256"], new["config_sha256"])
+        self.assertEqual(p.owner_record(self.c)["config_sha256"], new["config_sha256"])
+
+    def test_instance_id_is_explicit_and_cannot_claim_another_vm(self):
+        for bad in ("a"*23, "A"*24, "a"*25, None, True, "0"*24):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                p.validate(dict(self.c, instance_id=bad), True)
+        with self.assertRaises(ValueError):
+            p.validate({k: v for k, v in self.c.items() if k != "instance_id"})
+        self.occupied = [9501]
+        first = p.identity(self.c)
+        self.c["instance_id"] = "b"*24
+        self.assertNotEqual(first, p.identity(self.c))
+        with self.assertRaisesRegex(ValueError, "foreign"):
+            self.host("clone")
+        inventory = Mock(return_value=p.dump([dict(name=p.identity(self.c), vmid=9502)]))
+        with self.assertRaisesRegex(ValueError, "assigned"):
+            p.host(self.c, "clone", p.plan(self.c, "clone"), None, inventory)
+        self.assertEqual(inventory.call_count, 1)
 
     def test_foreign_and_drift(self):
         self.occupied = [9501]
@@ -175,6 +217,10 @@ class Tests(unittest.TestCase):
             for _ in range(2):
                 p.guest(self.c, "install", self.e, fake)
             self.assertEqual(self.calls, [])
+            # Even changes invisible in the rendered service and profile files need review.
+            for revision in [dict(self.c, instance_id="b"*24), dict(self.c, backup_storage="new-store")]:
+                with self.assertRaisesRegex(ValueError, "installed file drift"):
+                    p.guest(revision, "install", p.auth(revision), fake)
             with patch.object(p, "verify_start") as probe:
                 p.guest(self.c, "activate", self.e, fake, p.boundary(self.c))
                 probe.assert_called_once_with(self.c, "a"*64, fake)

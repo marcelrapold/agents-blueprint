@@ -54,19 +54,24 @@ def validate(c, live=False):
                   storage=LABEL, backup_storage=LABEL, client=LABEL, operator=LABEL,
                   origin="https://" + DNS, issuer="https://" + DNS,
                   image=DNS + r"/[a-z0-9]+(?:[/-][a-z0-9]+)*@sha256:" + HEX)
-    require(type(c) is dict and set(c) == set(fields) | {"vmid", "template", "version"}
-            | ({"route"} if c.get("version") == 2 else set())
-            | ({"operating_profile"} if c.get("version") == 2 and "operating_profile" in c else set()),
-            "unknown or missing field")
-    require(type(c["version"]) is int and c["version"] in (1, 2), "schema")
+    require(type(c) is dict and type(c.get("version")) is int and c["version"] in (1, 2, 3), "schema")
+    if c["version"] == 3:
+        fields["instance_id"] = r"[0-9a-f]{24}"
+    expected = set(fields) | {"vmid", "template", "version"}
+    if c["version"] >= 2:
+        expected.add("route")
+        if "operating_profile" in c:
+            expected.add("operating_profile")
+    require(set(c) == expected, "unknown or missing field")
     require(vmid(c["vmid"]) and vmid(c["template"]) and c["vmid"] != c["template"], "VM IDs")
     for k, pattern in fields.items():
         require(type(c[k]) is str and re.fullmatch(pattern, c[k]), "invalid " + k)
     require(c["origin"] != c["issuer"] and c["storage"] != c["backup_storage"], "separation")
-    if c["version"] == 2:
+    if c["version"] >= 2:
         validate_route(c, live)
         operating(c)
     if live:
+        require(c.get("instance_id") != "0" * 24, "replace example instance_id")
         for k in ("template_sha256", "image", "origin", "issuer"):
             require("example." not in c[k] and "0" * 64 not in c[k], "replace example " + k)
 
@@ -147,7 +152,7 @@ def operating(c):
 def boundary(c):
     """External controls only. The broker cannot see a local error hook or task name."""
     r, spec = c["route"], operating(c)
-    return dict(schema="owner-boundary/v2", instance=identity(c), network=NETWORK,
+    return dict(schema=f"owner-boundary/v{c['version']}", **deployment_binding(c), network=NETWORK,
                 subnet=SUBNET, gateway=BRIDGE_IP, address=APP_IP, proxy_target=f"http://{APP_IP}:9120",
                 default="deny", issuer=c["issuer"], broker=r["base_url"] + "/chat/completions",
                 method="POST", model=r["model"], mode=spec["mode"],
@@ -164,7 +169,9 @@ def check_dispatch(c, policy, *, workload, method, url, body, mode, binding,
     """
     validate(c)
     require(dump(policy) == dump(boundary(c)), "missing or stale guard")
-    require(workload == policy["instance"] and binding == policy["credential_binding"]
+    # A previous installation revision must not inherit a newly approved policy.
+    expected = deployment_binding(c) if c["version"] == 3 else policy["instance"]
+    require(dump(workload) == dump(expected) and binding == policy["credential_binding"]
             and mode == policy["mode"] and charges_excluded is True, "workload or account")
     require(method == policy["method"] and url == policy["broker"], "unexpected route")
     data = json.loads(body, object_pairs_hook=unique)
@@ -185,14 +192,14 @@ def check_tool_ceiling(c, policy, profile, tool):
 
 
 def owner_record(c):
-    return dict(approved=True, instance=identity(c), revision=REV,
+    return dict(approved=True, **deployment_binding(c), revision=REV,
                 install_sha256=digest(dump(plan(c, "install")).encode()))
 
 
 def revoke_plan(c):
     """Display only. The deadline includes authority propagation and stopping active work."""
-    require(c["version"] == 2, "owner profile required")
-    return dict(instance=identity(c), deadline_seconds_from_disable=15,
+    require(c["version"] >= 2, "owner profile required")
+    return dict(**deployment_binding(c), deadline_seconds_from_disable=15,
                 immediately="Disable at issuer, fence ingress and effects, close active streams",
                 sign_out=["/usr/bin/timeout", "--kill-after=1s", "3s", "/usr/bin/docker",
                           "exec", "--user=10001:10001", NAME, CLI, "-p", "default",
@@ -311,7 +318,17 @@ WantedBy=multi-user.target
 
 
 def identity(c):
-    return "pilot-" + digest(dump(c).encode())[:24]
+    if c["version"] == 3:
+        return "pilot-v3-" + c["instance_id"]
+    return "pilot-" + digest(dump(c).encode())[:24]  # Preserve v1/v2 VM tags.
+
+
+def deployment_binding(c):
+    """Keep the VM tag stable while invalidating approvals on any manifest change."""
+    result = dict(instance=identity(c))
+    if c["version"] == 3:
+        result.update(vmid=c["vmid"], config_sha256=digest(dump(c).encode()))
+    return result
 
 
 def plan(c, op, restore_id=None, archive=None, checksum=None):
@@ -335,7 +352,7 @@ def plan(c, op, restore_id=None, archive=None, checksum=None):
         return [["qm", "start", v]]
     if op == "backup":
         return [["vzdump", v, "--storage", c["backup_storage"], "--mode", "stop", "--compress", "zstd"]]
-    require(c["version"] == 2, "version 1 is host-only")
+    require(c["version"] >= 2, "version 1 is host-only")
     if op == "install":
         return {"files": bundle(c), "hermes-pilot.service": service(c), "required_guard": boundary(c)}
     return [["systemctl", "daemon-reload"], ["systemctl", "start", UNIT.name]]
@@ -363,8 +380,12 @@ def check_vm(c, raw):
 
 def host(c, op, steps, checksum, call=run):
     v = str(c["vmid"])
-    occupied = {str(x["vmid"]) for x in json.loads(call("pvesh", "get", "/cluster/resources",
-                                                     "--type", "vm", "--output-format", "json"))}
+    inventory = json.loads(call("pvesh", "get", "/cluster/resources",
+                                "--type", "vm", "--output-format", "json"))
+    occupied = {str(x["vmid"]) for x in inventory}
+    if c["version"] == 3 and op == "clone" and v not in occupied:
+        require(all(row.get("name") and row["name"] != identity(c) for row in inventory),
+                "instance already assigned or inventory incomplete")
     if op == "restore":
         require(steps[0][2] not in occupied, "restore target occupied")
         with open(steps[0][1], "rb") as src:
@@ -430,8 +451,12 @@ def safe(path, uid, directory):
 
 
 def installed(c):
-    return {**{ROOT / k: v for k, v in bundle(c).items()},
-            ROOT / "owner": identity(c), UNIT: service(c)}
+    files = {ROOT / k: v for k, v in bundle(c).items()}
+    files[ROOT / "owner"] = identity(c)
+    if c["version"] == 3:
+        files[ROOT / "config.sha256"] = deployment_binding(c)["config_sha256"]
+    files[UNIT] = service(c)
+    return files
 
 
 def check_boundary(c, evidence, call):
@@ -520,7 +545,7 @@ def verify_start(c, network_id, call):
 
 def guest(c, op, evidence, call=run, guard_evidence=None, owner_evidence=None):
     validate(c)
-    require(c["version"] == 2 and op in ("install", "activate"), "guest plan")
+    require(c["version"] >= 2 and op in ("install", "activate"), "guest plan")
     check_auth(c, evidence)
     if "operating_profile" in c:
         require(dump(owner_evidence) == dump(owner_record(c)), "missing or stale owner approval")
@@ -605,7 +630,7 @@ def main(argv=None):
             print("policy subset matches; live assignment unverified")
         return
     steps = plan(c, a.action, a.restore_id, a.archive, a.sha256)
-    review = dict(action=a.action, instance=identity(c), upstream=REV, steps=steps,
+    review = dict(action=a.action, **deployment_binding(c), upstream=REV, steps=steps,
                   checksum=a.sha256, idp=auth(c))
     if a.action == "activate":
         review.update(required_guard=boundary(c), bundle_sha256=digest(dump(plan(c, "install")).encode()))

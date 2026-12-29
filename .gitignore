@@ -27,3 +27,5 @@
 !docs/releases-and-overlays.md
 !route_guard.py
 !test_owner.py
+!grant_probe.py
+!test_grants.py

@@ -1,4 +1,4 @@
-# Operator runbook · candidate 3
+# Operator runbook · candidate 4
 
 Keep remote ingress closed. [Review evidence and P0 gates](acceptance.md)
 apply to this candidate. The following procedure requires separate lab
@@ -32,7 +32,30 @@ slash, client ID and exact operator username. Use simple lower-case names.
 Set template_sha256 to the hex SHA-256 of the exact local output of
 `LC_ALL=C qm config TEMPLATE_ID | sha256sum`. This pins metadata only.
 Separately verify the immutable template disk against its trusted build record.
-A changed manifest denotes a different deployment. Never reuse an occupied ID.
+Never reuse an occupied ID for a new installation.
+
+### Deployment identity
+
+For a new v3 deployment generate `instance_id` **once** with
+`python3 -IB -c "import secrets; print(secrets.token_hex(12))"`.
+Use 24 lowercase hex digits. The all-zero example is plan-only. Reserve
+the ID and VMID together in the private inventory and keep them through
+configuration changes. A different installation needs both a fresh ID and
+a fresh VMID. Host checks compare the VM name and description to
+`pilot-v3-<instance_id>`. Clone checks for a conflicting name in the
+visible inventory. Serialize allocation across nodes and verify complete
+inventory visibility. A name alone cannot authenticate a workload.
+
+`config_sha256` hashes the complete manifest serialized by `pilot.dump`.
+A route or tool change keeps the VM tag and invalidates plan confirmations,
+`owner-boundary/v3` evidence and owner approvals. The guest checks separate
+`owner` and `config.sha256` markers. The install digest also covers rendered
+files, the plugin and service. Record the exact approved revision with
+each backup. Repeating clone checks infrastructure only. A changed plan
+does not update a running guest. Install and activate refuse drift. An
+in-place upgrade needs a separate reviewed migration and rollback procedure.
+
+### Image provenance
 
 Pin a reviewed Linux amd64 image with a full registry path and @sha256 digest.
 Use the [official Dockerfile](https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/Dockerfile)
@@ -50,9 +73,9 @@ digest or verified build is distributed here.
 
 ### Single-owner configuration
 
-Use manifest v2 for a fresh installation. Existing v1 manifests retain host
-operations only. Never install over existing homes. Keep the exact manifest
-with the backup. A changed route changes the installation identity.
+Use v3 for fresh installations. Legacy v1 (host only) and v2 retain their
+manifest-derived identities. Keep their original manifests unchanged.
+There is no automatic retagging, migration or overwrite of existing homes.
 
 - The default home and `profiles/reviewer` have distinct read-only SOUL and
   config files, writable state and one owner. Only the default profile
@@ -78,6 +101,7 @@ with the backup. A changed route changes the installation identity.
   The native plugin vetoes fallback after classification and blocks tools.
   It cannot prevent initial selection, survive safe mode or prove a request
   came from an allowed task.
+
 ### Internal bridge and single-route guard
 
 Reserve a non-overlapping internal Docker bridge named `pilot-isolated`,
@@ -106,7 +130,10 @@ proxy, broker and monitor are installation prerequisites.
   Use a fixed backend mapping and reconstruct the approved request. Enforce
   the rules on every attempt, including retries and background requests.
 - `check_dispatch` models the decision. The broker must bind the workload
-  identifier to a verified transport identity. Never trust a client header,
+  to a verified transport identity. For v3 authenticate the exact tuple
+  `{instance, vmid, config_sha256}` from the current deployment. Retire old
+  bindings before switching policy. Preserve usage counters across revisions
+  to prevent quota resets. Never trust a client header,
   caller-supplied billing flags or IP alone. Obtain account, charge exclusion
   and current quota from independent trusted state. Compare and reserve the
   counter atomically across profiles and retries. Persist consumption for
@@ -140,8 +167,38 @@ tools. No tools or rights are installed by this declaration. Require
 `--owner-evidence` for install and activation with this member. A trusted
 local administrator must record the owner's approval in a root-owned
 file matching `required_owner_record` after verifying the reviewed bundle,
-route and policy. This is an attestation, not a signature. A change requires
-new approval. The manifest remains immutable for that installation.
+route and policy. Verify the provenance of this attestation separately.
+Every change requires fresh review.
+
+### Offline tool probe
+
+Run `python3 -B -m unittest -v test_grants` from the repository root.
+[grant_probe.py](../grant_probe.py) is excluded from the install bundle.
+Its isolated registry has one constant tool, zero model requests and no
+resource credentials. The synthetic approval binds the owner record, one
+explicit profile, `fixture_read` and exactly `{"sample":"public-demo"}`.
+A ceiling alone never authorizes a call. The test supplies the approval
+as trusted fixture input. It does not establish a real owner's consent.
+
+The [native hook](https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/hermes_cli/plugins.py#L1417-L1445)
+provides no authenticated profile and another hook can modify arguments.
+Require a local owner [TurnScope](https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/hermes_scope.py#L142-L175)
+with the exact expected home. Recheck the current scope, guard, approval and
+final arguments in the [registered handler](https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/hermes_cli/plugins_context.py#L560-L605).
+Missing context denies the call. The pre-hook can veto and never overrides
+another veto. The fallback veto remains unchanged. Hermes applies the
+[strictest matching rule](https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/approval/tool_policy.py#L206-L213).
+Both installed profiles retain `"*": "deny"` and the blocking plugin.
+
+Before any real grant, prove the selected Webapp turn reaches the handler
+with this binding. Use a separately restricted tool inventory. Require an
+independent resource endpoint to authenticate the profile and verify a
+current owner grant for the installation, revision, tool, target and exact
+final arguments before each effect. An owner-wide workload identity cannot
+distinguish two profiles. Deny if the binding is absent, stale or revoked.
+Demonstrate zero unauthorized effects with missing or throwing hooks and
+in safe mode. Keep resource credentials outside Hermes and deny direct
+access. Until those checks pass, keep all live tools blocked.
 
 ### Monitored ChatGPT subscription
 

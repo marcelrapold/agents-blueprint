@@ -105,10 +105,11 @@ class OwnerTests(unittest.TestCase):
 
     def test_only_broker_binding_no_credential_material(self):
         self.assertTrue(p.boundary(self.c)["synthetic_only"])
-        before = p.identity(self.c)
+        before = p.deployment_binding(self.c)
         self.r["credential_ref"] = "broker:fixture-only"
         plan = p.plan(self.c, "install")
-        self.assertNotEqual(before, p.identity(self.c))
+        self.assertEqual(before["instance"], p.identity(self.c))
+        self.assertNotEqual(before["config_sha256"], p.deployment_binding(self.c)["config_sha256"])
         self.assertNotIn("fixture-only", p.dump(plan))
         self.assertEqual(plan["required_guard"]["credential_binding"], p.digest(b"broker:fixture-only"))
         self.assertEqual(plan["required_guard"]["max_paid_requests"], 0)
@@ -235,7 +236,7 @@ class OwnerTests(unittest.TestCase):
 
     def test_wire_admission_requires_exact_route_and_quota(self):
         def attempt(policy, **change):
-            req = dict(workload=p.identity(self.c), mode="synthetic", binding=None, method="POST",
+            req = dict(workload=p.deployment_binding(self.c), mode="synthetic", binding=None, method="POST",
                        url=self.r["base_url"]+"/chat/completions", body=p.dump(dict(model=self.r["model"])),
                        used=0, quota_ok=True, charges_excluded=True)
             return p.check_dispatch(self.c, policy, **{**req, **change})
@@ -246,6 +247,16 @@ class OwnerTests(unittest.TestCase):
         spec["budget"]["request_limit"] = 1
         self.c["operating_profile"] = spec
         policy = p.boundary(self.c)
+        self.assertEqual(attempt(policy), 1)
+        with self.assertRaises(ValueError):
+            attempt(policy, workload=p.identity(self.c))
+        old_workload = p.deployment_binding(self.c)
+        spec["tools"]["reviewer"] = ["fixture_read"]
+        with self.assertRaisesRegex(ValueError, "stale guard"):
+            attempt(policy)
+        policy = p.boundary(self.c)
+        with self.assertRaisesRegex(ValueError, "workload"):
+            attempt(policy, workload=old_workload)
         self.assertEqual(attempt(policy), 1)
         self.assertNotIn("require_veto", policy)
         self.assertNotIn("auxiliary", policy)
@@ -273,6 +284,11 @@ class OwnerTests(unittest.TestCase):
                 attempt(plan, **{**opts, **change})
 
     def test_legacy_manifest_keeps_host_recovery_only(self):
+        self.c.pop("instance_id")
+        self.c["version"] = 2
+        self.assertEqual(p.identity(self.c), "pilot-" + p.digest(p.dump(self.c).encode())[:24])
+        self.assertEqual(p.plan(self.c, "install")["required_guard"]["schema"], "owner-boundary/v2")
+        self.assertNotIn(p.ROOT/"config.sha256", p.installed(self.c))
         self.c.pop("route")
         self.c["version"] = 1
         self.assertEqual(p.plan(self.c, "backup")[0][0], "vzdump")

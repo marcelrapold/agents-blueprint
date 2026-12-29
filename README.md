@@ -37,7 +37,8 @@ or provisioning infrastructure.
 
 **Candidate for a synthetic lab only.** Every authenticated native Webapp user
 is the owner. The design limits access to one trusted operator through Authelia.
-Manifest v2 renders two profiles, one broker route, a pinned native veto
+Manifest v3 keeps the [VM identity](docs/operations.md#deployment-identity) stable across
+configuration revisions. It renders two profiles, one broker route, a pinned native veto
 plugin and a sessions-only gateway. The guest-local proxy targets a fixed
 internal address. Docker publishes no ports. Tool lists and model request
 allowance default to zero. See the [optional operating profile](docs/operations.md#optional-owner-operating-profile)
@@ -55,7 +56,7 @@ python3 -IB pilot.py plan pilot.example.json install
 python3 -IB pilot.py idp pilot.example.json
 python3 -IB pilot.py plan pilot.example.json activate
 python3 -IB pilot.py revoke-plan pilot.example.json
-python3 -B -m unittest -v test_pilot test_owner
+python3 -B -m unittest -v test_pilot test_owner test_grants
 python3 -IB contracts/standard/test_contract.py -v
 ```
 
@@ -67,7 +68,9 @@ The [architecture decision](docs/adr-0001.md) defines the trust boundary and ope
 
 The test suite exercises CLI plans, approval binding, synthetic Proxmox
 transcripts, restore checks, digest and revision checks, guest drift and
-strict IdP configuration comparison. It cannot establish that Authelia
+strict IdP configuration comparison. The [tool probe](docs/operations.md#offline-tool-probe)
+tests a profile-bound constant response outside the deployed gateway.
+It cannot establish that Authelia
 enforces the policy, that a real image boots, or that a VM can be recovered.
 No hosted workflows are included.
 
