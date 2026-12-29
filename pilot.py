@@ -1,6 +1,9 @@
 """Offline by default. Only explicit apply may change the local machine."""
 import argparse
 import hashlib
+import http.client
+import ipaddress
+import time
 import json
 import os
 from pathlib import Path
@@ -52,7 +55,8 @@ def validate(c, live=False):
                   origin="https://" + DNS, issuer="https://" + DNS,
                   image=DNS + r"/[a-z0-9]+(?:[/-][a-z0-9]+)*@sha256:" + HEX)
     require(type(c) is dict and set(c) == set(fields) | {"vmid", "template", "version"}
-            | ({"route"} if c.get("version") == 2 else set()),
+            | ({"route"} if c.get("version") == 2 else set())
+            | ({"operating_profile"} if c.get("version") == 2 and "operating_profile" in c else set()),
             "unknown or missing field")
     require(type(c["version"]) is int and c["version"] in (1, 2), "schema")
     require(vmid(c["vmid"]) and vmid(c["template"]) and c["vmid"] != c["template"], "VM IDs")
@@ -61,6 +65,7 @@ def validate(c, live=False):
     require(c["origin"] != c["issuer"] and c["storage"] != c["backup_storage"], "separation")
     if c["version"] == 2:
         validate_route(c, live)
+        operating(c)
     if live:
         for k in ("template_sha256", "image", "origin", "issuer"):
             require("example." not in c[k] and "0" * 64 not in c[k], "replace example " + k)
@@ -89,13 +94,18 @@ PROFILES = {"default": "Draft accurate answers. Separate observations from assum
 GUARD = "route_guard"
 GUARD_SHA = "773777148c8c06f93284ada5602de2554ca1925fe67fedb6d91b86934e221b8f"
 NETWORK = "pilot-isolated"
+SUBNET, BRIDGE_IP, APP_IP = "172.30.254.0/29", "172.30.254.1", "172.30.254.2"
+GUARD_UNIT = "hermes-boundary.service"
 CLI = "/opt/hermes/.venv/bin/hermes"
 
 
 def validate_route(c, live):
     r = c["route"]
     required = {"base_url", "model", "auxiliary"}
-    require(type(r) is dict and set(r) in (required, required | {"credential_ref"}), "route fields")
+    require(type(r) is dict and required <= set(r) <= required | {"credential_ref", "context_length"},
+            "route fields")
+    length = r.get("context_length", 65536)
+    require(type(length) is int and 64000 <= length <= 131072, "context length")
     url, model = r["base_url"], r["model"]
     require(type(url) is str and re.fullmatch("https://" + DNS + "/v1", url)
             and url[:-3] not in (c["origin"], c["issuer"]), "broker endpoint")
@@ -109,16 +119,74 @@ def validate_route(c, live):
         require("example." not in url and model != "synthetic-v1", "replace example route")
 
 
+def operating(c):
+    """A per-installation ceiling. Never a bearer credential or a native grant."""
+    spec = c.get("operating_profile", dict(
+        version=1, mode="synthetic", tools={p: [] for p in PROFILES},
+        budget=dict(request_limit=0, max_paid_requests=0)))
+    require(type(spec) is dict and set(spec) == {"version", "mode", "tools", "budget"}
+            and type(spec["version"]) is int and spec["version"] == 1, "operating schema")
+    mode, tools, budget = spec["mode"], spec["tools"], spec["budget"]
+    require(mode in ("synthetic", "chatgpt_siwc"), "billing mode")
+    require(type(tools) is dict and set(tools) == set(PROFILES), "profile scope")
+    for names in tools.values():
+        require(type(names) is list and len(names) <= 32
+                and all(type(n) is str and re.fullmatch("[a-z][a-z0-9_]{1,63}", n) for n in names)
+                and len(set(names)) == len(names), "exact tool names only")
+    require(type(budget) is dict and set(budget) == {"request_limit", "max_paid_requests"}
+            and type(budget["max_paid_requests"]) is int and budget["max_paid_requests"] == 0,
+            "paid calls forbidden")
+    limit = budget["request_limit"]
+    require((type(limit) is int and 0 <= limit <= 1000000)
+            or (mode == "chatgpt_siwc" and limit == "monitored"), "request budget")
+    if mode == "chatgpt_siwc":
+        require("credential_ref" in c["route"], "separate subscription binding required")
+    return spec
+
+
 def boundary(c):
-    """Required independently enforced policy. No provider credential enters the guest."""
-    r = c["route"]
-    return dict(schema="owner-boundary/v1", instance=identity(c), network=NETWORK,
+    """External controls only. The broker cannot see a local error hook or task name."""
+    r, spec = c["route"], operating(c)
+    return dict(schema="owner-boundary/v2", instance=identity(c), network=NETWORK,
+                subnet=SUBNET, gateway=BRIDGE_IP, address=APP_IP, proxy_target=f"http://{APP_IP}:9120",
                 default="deny", issuer=c["issuer"], broker=r["base_url"] + "/chat/completions",
-                method="POST", model=r["model"], auxiliary=r["auxiliary"],
+                method="POST", model=r["model"], mode=spec["mode"],
+                upstream="https://api.openai.com/v1/responses" if spec["mode"] == "chatgpt_siwc" else None,
                 credential_binding=digest(r["credential_ref"].encode()) if "credential_ref" in r else None,
-                require_veto=True, plugin_sha256=GUARD_SHA, reject_redirects=True, max_paid_requests=0,
-                synthetic_only="credential_ref" not in r,
-                effects=[], scheduled_writers=[], native_app_access=False)
+                reject_redirects=True, **spec["budget"], synthetic_only=spec["mode"] == "synthetic",
+                tool_ceiling=spec["tools"], effects=[], scheduled_writers=[], native_app_access=False)
+
+
+def check_dispatch(c, policy, *, workload, method, url, body, mode, binding,
+                   used, quota_ok, charges_excluded):
+    """Reference decision for a trusted broker. Reserve atomically before forwarding.
+    Supply identity and usage from the authenticated transport and the broker ledger.
+    """
+    validate(c)
+    require(dump(policy) == dump(boundary(c)), "missing or stale guard")
+    require(workload == policy["instance"] and binding == policy["credential_binding"]
+            and mode == policy["mode"] and charges_excluded is True, "workload or account")
+    require(method == policy["method"] and url == policy["broker"], "unexpected route")
+    data = json.loads(body, object_pairs_hook=unique)
+    require(type(data) is dict and data.get("model") == policy["model"]
+            and not {"provider", "base_url", "api_key", "fallback", "routing"} & data.keys(),
+            "unexpected model or route override")
+    limit = policy["request_limit"]
+    require(quota_ok is True and type(used) is int and used >= 0
+            and (limit == "monitored" or used < limit), "quota or budget")
+    return used + 1
+
+
+def check_tool_ceiling(c, policy, profile, tool):
+    """For a separately authenticated agent identity. Passing still requires a resource grant."""
+    validate(c)
+    require(dump(policy) == dump(boundary(c)) and profile in PROFILES
+            and tool in policy["tool_ceiling"][profile], "outside tool ceiling")
+
+
+def owner_record(c):
+    return dict(approved=True, instance=identity(c), revision=REV,
+                install_sha256=digest(dump(plan(c, "install")).encode()))
 
 
 def revoke_plan(c):
@@ -151,7 +219,8 @@ def config(c, profile="default"):
     aux["background_review"].update(enabled=False)
     aux["transient_retries"] = 0
     result = dict(
-        model=dict(route, default=r["model"]), fallback_providers=[], auxiliary=aux,
+        model=dict(route, default=r["model"], context_length=r.get("context_length", 65536)),
+        fallback_providers=[], auxiliary=aux,
         compression=dict(enabled=False), curator=dict(enabled=False, consolidate=False),
         memory=dict(memory_enabled=False, user_profile_enabled=False),
         approvals=dict(mode="manual", tools={"*": "deny"}, deny=["*"], cron_mode="deny", unattended_mode="deny"),
@@ -216,13 +285,14 @@ def service(c):
             "--security-opt=no-new-privileges", "--pids-limit=512", "--memory=4g",
             "--tmpfs=/tmp:rw,nosuid,nodev,size=512m,mode=1777",
             "--env=HOME=/opt/data", "--env=HERMES_HOME=/opt/data",
-            "--publish=127.0.0.1:9120:9120",
+            "--ip=" + APP_IP,
             *mounts(), "--entrypoint=" + CLI, c["image"], "-p", "default",
             "gateway", "run", "--no-supervise", "--external-supervisor", "--sessions-only"]
     return f"""[Unit]
 Description=Hermes private operator pilot
 Requires=docker.service
-After=docker.service network-online.target
+BindsTo={GUARD_UNIT}
+After=docker.service network-online.target {GUARD_UNIT}
 StartLimitBurst=3
 StartLimitIntervalSec=120
 [Service]
@@ -329,7 +399,7 @@ def host(c, op, steps, checksum, call=run):
 
 def image_check(c, call=run):
     version = call("/usr/bin/docker", "version", "--format", "{{.Server.Version}}")
-    require(int(version.split(".")[0]) >= 28, "Docker 28+ required for localhost publishing")
+    require(int(version.split(".")[0]) >= 28, "Docker 28+ required")
     image = c["image"]
     meta = json.loads(call("/usr/bin/docker", "image", "inspect", image))[0]
     require(image in meta["RepoDigests"] and meta["Os"] == "linux"
@@ -366,19 +436,96 @@ def installed(c):
 
 def check_boundary(c, evidence, call):
     require(dump(evidence) == dump(boundary(c)), "guard evidence missing or mismatched")
-    # This verifies a Docker prerequisite, not the off-guest filter or broker.
     rows = json.loads(call("/usr/bin/docker", "network", "inspect", NETWORK))
-    require(len(rows) == 1 and rows[0]["Name"] == NETWORK and rows[0]["Internal"] is True
-            and rows[0]["Driver"] == "bridge" and rows[0]["EnableIPv6"] is False
-            and rows[0]["Containers"] == {}, "dedicated empty internal bridge required")
+    require(len(rows) == 1, "ambiguous bridge")
+    n = rows[0]
+    require(n["Name"] == NETWORK and n["Internal"] is True and n["Driver"] == "bridge"
+            and n.get("EnableIPv4", True) is True and n["EnableIPv6"] is False
+            and n["Containers"] == {} and n.get("Scope") == "local" and not n.get("Ingress")
+            and not n.get("ConfigOnly") and re.fullmatch(HEX, n.get("Id", ""))
+            and n.get("IPAM") == dict(Driver="default", Options={},
+                                      Config=[dict(Subnet=SUBNET, Gateway=BRIDGE_IP)])
+            and n.get("Options") in ({}, {"com.docker.network.enable_ipv4": "true",
+                                         "com.docker.network.enable_ipv6": "false"}),
+            "dedicated empty internal bridge required")
+    call("systemctl", "is-active", "--quiet", GUARD_UNIT)
+    return n["Id"]
 
 
-def guest(c, op, evidence, call=run, guard_evidence=None):
+def check_attachment(info, network_id):
+    networks = info["Networks"]
+    require(set(networks) == {NETWORK} and all(v is None for v in info["Ports"].values()),
+            "unexpected attachment or port mapping")
+    link = networks[NETWORK]
+    require(link["NetworkID"] == network_id and link["IPAddress"] == APP_IP
+            and link["IPPrefixLen"] == 29 and link["Gateway"] == ""
+            and not link.get("GlobalIPv6Address") and not link.get("IPv6Gateway"),
+            "container address or route drift")
+
+
+def check_routes(raw):
+    """Only the connected IPv4 subnet may appear in the container's main route table."""
+    routes = [line.split() for line in raw.splitlines()[1:] if line.strip()]
+    net = ipaddress.ip_network(SUBNET)
+    require(len(routes) == 1 and len(routes[0]) >= 8
+            and routes[0][1] == net.network_address.packed[::-1].hex().upper()
+            and routes[0][2] == "00000000"
+            and routes[0][7] == net.netmask.packed[::-1].hex().upper(), "unexpected IPv4 route")
+
+
+def get_local(host, path):
+    # Direct guest-to-container probe. No proxy environment, redirects or cookies.
+    conn = http.client.HTTPConnection(APP_IP, 9120, timeout=2)
+    try:
+        conn.request("GET", path, headers={"Host": host, "X-Forwarded-Proto": "https"})
+        response = conn.getresponse()
+        return response.status, response.getheader("Content-Type", ""), response.read(65536)
+    finally:
+        conn.close()
+
+
+def check_ui(c, get=get_local):
+    host = c["origin"].removeprefix("https://")
+    status, kind, body = get(host, "/login")
+    require(status == 200 and kind.split(";")[0].strip() == "text/html" and body.strip(),
+            "login page unavailable")
+    status, _, body = get(host, "/api/auth/providers")
+    require(status == 200, "no identity provider")
+    providers = json.loads(body, object_pairs_hook=unique)["providers"]
+    require(len(providers) == 1 and providers[0]["name"] == "self-hosted"
+            and providers[0]["supports_password"] is False, "unexpected sign-in method")
+    require(get(host, "/api/sessions")[0] == 401, "anonymous API access")
+
+
+def verify_start(c, network_id, call):
+    # Only probe the expected runtime after Docker has attached the reviewed bridge.
+    for attempt in range(30):
+        try:
+            call("systemctl", "is-active", "--quiet", UNIT.name)
+            cid = Path("/run/hermes-pilot/container.id").read_text(encoding="ascii").strip()
+            require(re.fullmatch(HEX, cid), "invalid container ID")
+            info = call("/usr/bin/docker", "inspect", "--format", "{{json .NetworkSettings}}", cid)
+            check_attachment(json.loads(info), network_id)
+            routes = call("/usr/bin/docker", "exec", cid, "/opt/hermes/.venv/bin/python",
+                          "-IBc", "print(open('/proc/net/route').read())")
+            check_routes(routes)
+            check_ui(c)
+            call("systemctl", "is-active", "--quiet", GUARD_UNIT)
+            return
+        except (FileNotFoundError, ConnectionError, TimeoutError):
+            if attempt == 29:
+                raise
+            time.sleep(1)
+
+
+def guest(c, op, evidence, call=run, guard_evidence=None, owner_evidence=None):
     validate(c)
     require(c["version"] == 2 and op in ("install", "activate"), "guest plan")
     check_auth(c, evidence)
+    if "operating_profile" in c:
+        require(dump(owner_evidence) == dump(owner_record(c)), "missing or stale owner approval")
     if op == "activate":
-        check_boundary(c, guard_evidence, call)
+        network_id = check_boundary(c, guard_evidence, call)
     image_check(c, call)
     files = installed(c)
     dirs = [ROOT, ROOT / "layout", ROOT / "layout/reviewer", ROOT / "empty",
@@ -420,8 +567,12 @@ def guest(c, op, evidence, call=run, guard_evidence=None):
         require(not os.path.lexists(str(UNIT) + ".d"), "service overrides")
         for step in plan(c, op):
             call(*step)
-        call("systemctl", "is-active", "--quiet", UNIT.name)
-        return "start requested; keep ingress closed until browser acceptance"
+        try:
+            verify_start(c, network_id, call)
+        except Exception:
+            call("systemctl", "stop", UNIT.name)
+            raise
+        return "guest UI probe passed; keep ingress closed until browser acceptance"
     return "installed; no service started"
 
 
@@ -432,6 +583,7 @@ def main(argv=None):
     parser.add_argument("action", nargs="?", choices=ACTIONS)
     parser.add_argument("--evidence")
     parser.add_argument("--guard-evidence")
+    parser.add_argument("--owner-evidence")
     parser.add_argument("--confirm")
     parser.add_argument("--restore-id", type=int)
     parser.add_argument("--archive")
@@ -457,6 +609,8 @@ def main(argv=None):
                   checksum=a.sha256, idp=auth(c))
     if a.action == "activate":
         review.update(required_guard=boundary(c), bundle_sha256=digest(dump(plan(c, "install")).encode()))
+    if "operating_profile" in c and a.action in ("install", "activate"):
+        review["required_owner_record"] = owner_record(c)
     token = digest(dump(review).encode())
     if a.mode == "plan":
         print(dump(dict(review, confirm=token)), end="")
@@ -471,7 +625,12 @@ def main(argv=None):
             require(a.evidence, "approved Authelia subset required")
             if a.action == "activate":
                 require(a.guard_evidence, "approved external guard evidence required")
+                safe(Path(a.guard_evidence), 0, False)
+            if "operating_profile" in c:
+                require(a.owner_evidence, "independent owner approval required")
+                safe(Path(a.owner_evidence), 0, False)
             print(guest(c, a.action, read(a.evidence),
+                        owner_evidence=read(a.owner_evidence) if "operating_profile" in c else None,
                         guard_evidence=read(a.guard_evidence) if a.action == "activate" else None))
         else:
             require(Path("/etc/pve").is_dir(), "Proxmox host required")

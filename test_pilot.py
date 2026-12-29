@@ -105,7 +105,7 @@ class Tests(unittest.TestCase):
 
     def test_service(self):
         unit = p.service(self.c)
-        for flag in ("--read-only", "--cap-drop=ALL", "127.0.0.1:9120:9120",
+        for flag in ("--read-only", "--cap-drop=ALL", "--ip=172.30.254.2",
                      "--pull=never", "10001:10001", self.c["image"]):
             self.assertIn(flag, unit)
         for bad in ("--privileged", "docker.sock", "--network=host", "CLIENT_SECRET"):
@@ -162,7 +162,9 @@ class Tests(unittest.TestCase):
         self.assertFalse(any("start" in step for step in self.calls))
 
     def test_guest_repeat_and_drift(self):
-        network = [dict(Name=p.NETWORK, Internal=True, Driver="bridge", EnableIPv6=False, Containers={})]
+        network = [dict(Name=p.NETWORK, Id="a"*64, Internal=True, Driver="bridge", Scope="local",
+                        IPAM=dict(Driver="default", Options={}, Config=[dict(Subnet=p.SUBNET, Gateway=p.BRIDGE_IP)]),
+                        Options={}, EnableIPv6=False, Containers={})]
         def fake(*args):
             self.calls.append(args)
             return json.dumps(network) if "network" in args else ""
@@ -173,8 +175,13 @@ class Tests(unittest.TestCase):
             for _ in range(2):
                 p.guest(self.c, "install", self.e, fake)
             self.assertEqual(self.calls, [])
-            p.guest(self.c, "activate", self.e, fake, p.boundary(self.c))
+            with patch.object(p, "verify_start") as probe:
+                p.guest(self.c, "activate", self.e, fake, p.boundary(self.c))
+                probe.assert_called_once_with(self.c, "a"*64, fake)
             self.assertIn(("systemctl", "start", "unit"), self.calls)
+            with patch.object(p, "verify_start", side_effect=ValueError), self.assertRaises(ValueError):
+                p.guest(self.c, "activate", self.e, fake, p.boundary(self.c))
+            self.assertEqual(self.calls[-1], ("systemctl", "stop", "unit"))
             self.calls.clear()
             for path in (p.DATA/"reviewer"/".env", p.ROOT/"plugins"/"extra", p.ROOT/"empty"/"x"):
                 path.write_text("unexpected")
@@ -184,7 +191,7 @@ class Tests(unittest.TestCase):
             (p.ROOT/"reviewer"/"SOUL.md").write_text("drift")
             with self.assertRaises(ValueError):
                 p.guest(self.c, "activate", self.e, fake, p.boundary(self.c))
-            self.assertFalse(any(c[0] == "systemctl" for c in self.calls))
+            self.assertFalse(any(c[:2] == ("systemctl", "start") for c in self.calls))
 
     def test_artifact(self):
         meta = dict(RepoDigests=[self.c["image"]], Os="linux", Architecture="amd64", Config=dict(Env=[]))

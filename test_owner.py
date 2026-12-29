@@ -34,7 +34,9 @@ class OwnerTests(unittest.TestCase):
         self.assertIn("Restart=no", unit)
         self.assertIn("--cidfile=/run/hermes-pilot/container.id", unit)
         self.assertIn("--arg-file=/run/hermes-pilot/container.id /usr/bin/docker stop --timeout=4", unit)
-        self.assertEqual(unit.count("--publish="), 1)
+        self.assertNotIn("--publish", unit)
+        self.assertIn("--ip=172.30.254.2", unit)
+        self.assertIn("BindsTo=hermes-boundary.service", unit)
         for home in ("/opt/data", "/opt/data/profiles/reviewer"):
             for name in ("config.yaml", "SOUL.md", "plugins", "hooks", "cron/jobs.json"):
                 self.assertIn(f"dst={home}/{name},readonly", unit)
@@ -122,10 +124,10 @@ class OwnerTests(unittest.TestCase):
 
     def test_guard_or_bridge_failure_never_starts(self):
         guard = p.boundary(self.c)
-        for field, bad in (("default", "allow"), ("require_veto", False), ("issuer", "foreign"),
+        for field, bad in (("default", "allow"), ("method", "GET"), ("issuer", "foreign"),
                            ("scheduled_writers", ["job-1"]), ("credential_binding", "stale"),
                            ("max_paid_requests", 1), ("native_app_access", True),
-                           ("model", "other"), ("auxiliary", ["title_generation"])):
+                           ("model", "other"), ("request_limit", 1)):
             call = Mock()
             with self.assertRaises(ValueError):
                 p.guest(self.c, "activate", p.auth(self.c), call, dict(guard, **{field: bad}))
@@ -148,6 +150,127 @@ class OwnerTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "override"):
                 p.image_check(self.c, call)
             self.assertEqual(call.call_count, 2)
+
+    def test_bridge_address_and_route_integrity(self):
+        nid = "a" * 64
+        link = dict(NetworkID=nid, IPAddress=p.APP_IP, IPPrefixLen=29, Gateway="")
+        info = dict(Networks={p.NETWORK: link}, Ports={"9120/tcp": None})
+        p.check_attachment(info, nid)
+        for key, bad in (("NetworkID", "b"*64), ("IPAddress", "172.30.254.3"),
+                         ("IPPrefixLen", 24), ("Gateway", p.BRIDGE_IP), ("IPv6Gateway", "::1")):
+            with self.assertRaises(ValueError):
+                p.check_attachment(dict(info, Networks={p.NETWORK: dict(link, **{key: bad})}), nid)
+        for bad in [dict(info, Ports={"9120/tcp": [{}]}), dict(info, Networks={p.NETWORK: link, "extra": {}})]:
+            with self.assertRaises(ValueError):
+                p.check_attachment(bad, nid)
+
+    def test_no_ipv4_route_outside_internal_subnet(self):
+        direct = "eth0 00FE1EAC 00000000 0001 0 0 0 F8FFFFFF\n"
+        default = "eth0 00000000 01FE1EAC 0003 0 0 0 00000000\n"
+        p.check_routes("Iface\n" + direct)
+        for routes in ("", default, direct + default, direct.replace("F8FFFFFF", "00FFFFFF")):
+            with self.assertRaises(ValueError):
+                p.check_routes("Iface\n" + routes)
+
+    def test_bridge_and_guard_preflight(self):
+        ipam = dict(Driver="default", Options={}, Config=[dict(Subnet=p.SUBNET, Gateway=p.BRIDGE_IP)])
+        net = dict(Name=p.NETWORK, Id="a"*64, Internal=True, Driver="bridge", Scope="local",
+                   IPAM=ipam, Options={}, EnableIPv6=False, Containers={})
+        policy = p.boundary(self.c)
+        for change in (dict(IPAM=dict(ipam, Config=[])), dict(IPAM=dict(ipam, Config=ipam["Config"]*2)),
+                       dict(IPAM=dict(ipam, Config=[dict(Subnet="172.30.254.0/24", Gateway=p.BRIDGE_IP)])),
+                       dict(IPAM=dict(ipam, Config=[dict(Subnet=p.SUBNET, Gateway=p.APP_IP)])),
+                       dict(Scope="swarm"), dict(Options={"com.docker.network.bridge.gateway_mode_ipv4": "routed"})):
+            with self.assertRaises(ValueError):
+                p.check_boundary(self.c, policy, Mock(return_value=p.dump([{**net, **change}])))
+        call = Mock(side_effect=[p.dump([net]), OSError("guard absent")])
+        with self.assertRaises(OSError):
+            p.check_boundary(self.c, policy, call)
+        call.assert_called_with("systemctl", "is-active", "--quiet", p.GUARD_UNIT)
+
+    def test_guest_http_probe(self):
+        providers = {"providers": [{"name": "self-hosted", "supports_password": False}]}
+        good = [(200, "text/html", b"<html>"), (200, "application/json", p.dump(providers)), (401, "", b"")]
+        get = Mock(side_effect=good)
+        p.check_ui(self.c, get)
+        self.assertEqual([c.args[1] for c in get.call_args_list], ["/login", "/api/auth/providers", "/api/sessions"])
+        for index, replacement in [(0, (302, "", b"")), (1, (200, "", '{"providers":[]}')),
+                                   (1, (200, "", p.dump(providers).replace("false", "true"))),
+                                   (1, (200, "", p.dump(providers).replace("self-hosted", "other"))),
+                                   (2, (200, "", b"unexpected"))]:
+            bad = good.copy()
+            bad[index] = replacement
+            with self.assertRaises(ValueError):
+                p.check_ui(self.c, Mock(side_effect=bad))
+
+    def test_context_pin(self):
+        for profile in p.PROFILES:
+            self.assertEqual(p.config(self.c, profile)["model"]["context_length"], 65536)
+        for bad in (False, 63999, 256000, "65536"):
+            with self.assertRaises(ValueError):
+                p.validate(dict(self.c, route=dict(self.r, context_length=bad)))
+
+    def test_operating_ceiling_and_approval(self):
+        self.assertEqual(p.boundary(self.c)["tool_ceiling"], {"default": [], "reviewer": []})
+        spec = p.operating(self.c)
+        spec["tools"]["default"] = ["fixture_read"]
+        self.c["operating_profile"] = spec
+        guard = p.boundary(self.c)
+        p.check_tool_ceiling(self.c, guard, "default", "fixture_read")
+        for profile, name in [("other", "fixture_read"), ("reviewer", "fixture_read"), ("default", "other")]:
+            with self.assertRaises(ValueError):
+                p.check_tool_ceiling(self.c, guard, profile, name)
+        approval = p.owner_record(self.c)
+        self.r["model"] = "other-v1"
+        call = Mock()
+        for stale in (None, approval):
+            with self.assertRaisesRegex(ValueError, "owner approval"):
+                p.guest(self.c, "install", p.auth(self.c), call, owner_evidence=stale)
+        call.assert_not_called()
+        for change in [dict(tools={"default": []}), dict(tools={"default": [], "reviewer": ["*"]}),
+                       dict(budget=dict(max_paid_requests=1, request_limit=1)), dict(mode="api_key"),
+                       dict(mode="chatgpt_siwc"), dict(extra=True)]:
+            with self.assertRaises(ValueError):
+                p.validate(dict(self.c, operating_profile=dict(spec, **change)))
+
+    def test_wire_admission_requires_exact_route_and_quota(self):
+        def attempt(policy, **change):
+            req = dict(workload=p.identity(self.c), mode="synthetic", binding=None, method="POST",
+                       url=self.r["base_url"]+"/chat/completions", body=p.dump(dict(model=self.r["model"])),
+                       used=0, quota_ok=True, charges_excluded=True)
+            return p.check_dispatch(self.c, policy, **{**req, **change})
+
+        with self.assertRaises(ValueError):
+            attempt(p.boundary(self.c))
+        spec = p.operating(self.c)
+        spec["budget"]["request_limit"] = 1
+        self.c["operating_profile"] = spec
+        policy = p.boundary(self.c)
+        self.assertEqual(attempt(policy), 1)
+        self.assertNotIn("require_veto", policy)
+        self.assertNotIn("auxiliary", policy)
+        with self.assertRaises(ValueError):
+            attempt(None)
+        for change in [dict(method="GET"), dict(workload="other"), dict(binding="other"), dict(used=1),
+                       dict(used=-1), dict(quota_ok=None), dict(charges_excluded=False), dict(mode="paid"),
+                       dict(body='{"model":"other"}'), dict(body='{"model":"other","model":"synthetic-v1"}'),
+                       dict(body='{"model":"synthetic-v1","provider":"other"}'),
+                       dict(url="https://other.test/v1/chat/completions")]:
+            with self.assertRaises(ValueError):
+                attempt(policy, **change)
+        for suffix in ("/v1/models", "/api/show", "/disabled/v1/chat/completions",
+                       "/v1/chat/completions?route=other", "/v1//chat/completions"):
+            with self.assertRaises(ValueError):
+                attempt(policy, url=self.r["base_url"][:-3]+suffix)
+        spec["mode"] = "chatgpt_siwc"
+        spec["budget"]["request_limit"] = "monitored"
+        self.r["credential_ref"] = "broker:fixture-only"
+        plan = p.boundary(self.c)
+        opts = dict(mode="chatgpt_siwc", binding=plan["credential_binding"], used=17)
+        self.assertEqual(attempt(plan, **opts), 18)
+        for change in [dict(charges_excluded=None), dict(quota_ok=False), dict(binding=None), dict(mode="api")]:
+            with self.assertRaises(ValueError):
+                attempt(plan, **{**opts, **change})
 
     def test_legacy_manifest_keeps_host_recovery_only(self):
         self.c.pop("route")

@@ -1,4 +1,4 @@
-# Operator runbook · candidate 2
+# Operator runbook · candidate 3
 
 Keep remote ingress closed. [Review evidence and P0 gates](acceptance.md)
 apply to this candidate. The following procedure requires separate lab
@@ -61,7 +61,11 @@ with the backup. A changed route changes the installation identity.
   prompt using a fake provider. Both profiles share a trust domain.
 - Pin `route.base_url` to an approved HTTPS broker ending in `/v1` and
   `route.model` to a versioned alias such as `synthetic-v1`. Verify its
-  immutable backend mapping independently. An optional private overlay
+  immutable backend mapping independently. Set `route.context_length` to
+  the verified model window within this candidate's 64,000–131,072 range.
+  The default 65,536 is a lab assumption. Hermes has a [64,000 minimum](https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/agent/model_metadata.py#L286).
+  This setting describes context capacity and imposes no spend limit.
+  An optional private overlay
   `route.credential_ref` is a broker handle of the form `broker:<label>`.
   The plan carries its digest. Resolve credentials only at the broker.
   A missing binding permits only a synthetic sink. A stale or unknown
@@ -74,21 +78,96 @@ with the backup. A changed route changes the installation identity.
   The native plugin vetoes fallback after classification and blocks tools.
   It cannot prevent initial selection, survive safe mode or prove a request
   came from an allowed task.
-- The independently managed guard must verify the exact destination, POST
-  path, model, authenticated workload, permitted lane, veto readiness and
-  quota before forwarding. Deny the disabled path, redirects and anything
-  ambiguous. If the gateway cannot attest lane or veto health, keep
-  inference closed. Zero paid requests. A network allowlist alone cannot
-  distinguish two requests to the same endpoint.
-- Pre-stage the dedicated empty internal Docker bridge `pilot-isolated`
-  with IPv6 off. Provide only restricted access to approved local relays
-  for issuer and broker. Block other bridge-host services. Verify full TLS,
-  DNS restrictions, effective routing and loopback publication in isolation.
-  The installer checks bridge metadata. It does not build relays or filters.
-- Independently export the effective guard policy as a root-only JSON object
-  matching `plan ... activate`'s `required_guard`. Never copy the proposal
-  as evidence. The equality check cannot authenticate the export or prove
-  runtime enforcement. Require a separate denial test at the network edge.
+### Internal bridge and single-route guard
+
+Reserve a non-overlapping internal Docker bridge named `pilot-isolated`,
+IPv4 `172.30.254.0/29`, gateway `172.30.254.1`, no IPv6, peers, extra
+subnets, direct routing or published ports. Stop on a conflicting route.
+Only the guest TLS proxy may reach `http://172.30.254.2:9120`. Block direct
+client, other container and host-service access. Check local routing and
+independent firewall denial before and after startup. Restrict name
+resolution and all application egress to the reviewed issuer and model
+relays. No unrestricted DNS, forwarding or redirects. Test unapproved
+destinations at a local sink.
+
+An independently managed `hermes-boundary.service` must already be active
+on the guest and monitor an external default-deny boundary. Systemd binds
+the gateway lifetime to it. The boundary must deny traffic even if its
+monitor fails. Supply a root-controlled export matching the activation
+plan's `required_guard`. Never copy the proposal as evidence. Neither a
+matching file nor an active process proves enforcement. This project
+supplies the policy contract and reference checks. The actual firewall,
+proxy, broker and monitor are installation prerequisites.
+
+- The broker permits only the configured origin, exact `POST /v1/chat/completions`,
+  one pinned model, the authenticated installation and account, and known
+  available quota. Deny `GET /v1/models`, `POST /api/show`, `/disabled/*`,
+  redirects, override fields, queries, ambiguous paths and every other route.
+  Use a fixed backend mapping and reconstruct the approved request. Enforce
+  the rules on every attempt, including retries and background requests.
+- `check_dispatch` models the decision. The broker must bind the workload
+  identifier to a verified transport identity. Never trust a client header,
+  caller-supplied billing flags or IP alone. Obtain account, charge exclusion
+  and current quota from independent trusted state. Compare and reserve the
+  counter atomically across profiles and retries. Persist consumption for
+  the approved period. Missing or stale policy and uncertain cost deny access.
+- A broker cannot tell which local task sent identical bytes or whether a
+  plugin ran. Keep the veto for defence in depth. Missing veto cannot open a
+  different route. Adding a second model, provider, endpoint or billing route
+  requires separate approval and proven task and veto enforcement at dispatch.
+
+### Optional owner operating profile
+
+Omit `operating_profile` for empty tool lists and zero requests. For an
+isolated fixture, an owner might approve this top-level member in a
+private manifest. It permits at most one synthetic request.
+
+```json
+{
+  "operating_profile": {
+    "version": 1,
+    "mode": "synthetic",
+    "tools": {"default": ["fixture_read"], "reviewer": []},
+    "budget": {"request_limit": 1, "max_paid_requests": 0}
+  }
+}
+```
+
+Use exact tool identifiers. `check_tool_ceiling` checks a previously
+authenticated profile against this list. An independent resource grant
+and approval are still required. The native plugin continues to deny all
+tools. No tools or rights are installed by this declaration. Require
+`--owner-evidence` for install and activation with this member. A trusted
+local administrator must record the owner's approval in a root-owned
+file matching `required_owner_record` after verifying the reviewed bundle,
+route and policy. This is an attestation, not a signature. A change requires
+new approval. The manifest remains immutable for that installation.
+
+### Monitored ChatGPT subscription
+
+`mode: chatgpt_siwc` records intent only. It requires a separate private
+broker binding. `request_limit` may be an integer or `"monitored"` for a
+confirmed subscription with observed usage and no hard token cap. No mode
+allows a paid API request. Require proof of eligible plan access, disabled
+paid overage, separate usable quota and a qualified adapter before use.
+Shared plan limits can couple independent grants. If evidence is missing,
+quota is exhausted, usage becomes uncertain or authorization fails, stop.
+Never switch accounts, providers or billing modes automatically.
+
+The broker-facing Chat Completions request cannot be forwarded unchanged.
+A separately approved owner-local adapter must follow the
+[Sign in with ChatGPT open-source flow](https://developers.openai.com/siwc/token-sharing-open-source)
+and [self-hosted VM guidance](https://developers.openai.com/siwc/token-sharing-open-source/self-hosted-vms).
+Verify registration, per-installation host identity, browser OAuth with
+PKCE, the direct-use scope and explicit consent for that account. Never
+reuse an operator login, transfer an existing session or pool tokens.
+Use the supported [Responses API](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
+with `POST https://api.openai.com/v1/responses`, an eligible model,
+`store:false`, streaming and array input. Omit unsupported fields including
+`max_output_tokens`. Verify completion and usage, including late failures.
+Check [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+and [session and quota rules](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions)
+again before activation. No live adapter or subscription approval ships here.
 
 ## 2. Provision on the host
 
@@ -137,19 +216,29 @@ writes the bundle under /etc/hermes-pilot, two fresh homes under
 /var/lib/hermes-pilot and hermes-pilot.service. Repeating install checks
 for drift. Inspect mounts, unit, environment and network before activation.
 Activation starts a stopped unit once. No boot enable or automatic restart.
-A running container occupies the bridge and blocks another activation. Keep the proxy disabled. Inspect systemctl status,
+A running container occupies the bridge and blocks another activation.
+The installer checks the attached network ID, fixed IP, absent gateway and
+absence of published ports. It rejects additional IPv4 routes inside
+the container. From the guest it requests `/login` with the
+declared Host, checks `/api/auth/providers` for the sole self-hosted
+method and requires 401 from `/api/sessions`. A failed startup probe
+requests unit stop. Keep the proxy disabled. Inspect systemctl status,
 local journal and actual listeners after launch. A successful process start
 alone proves no readiness or authentication property.
 
 ## 4. Acceptance before opening private ingress
 
 Use a same-VM TLS proxy reachable only on the private operator network.
-Forward HTTPS and WebSocket upgrades to 127.0.0.1:9120. Restrict Host and Origin
+Terminate TLS on the guest and proxy approved HTTP and WebSocket traffic
+to `http://172.30.254.2:9120`. Restrict Host and Origin
 to the declared origin, strip client forwarding and identity headers and set
 trusted Host and X-Forwarded-Proto=https yourself. Disable callback query-string
 logging and caching. No direct port or public tunnel. Test with isolated lab
-identities before allowing any real use. Block `/api/status` and unapproved
-routes at the proxy, including normalized path variants. Check that anonymous
+identities before allowing any real use. Block `/api/status`, `/auth/native`,
+all `/auth/native/*` routes and all unapproved paths at the proxy. Deny
+normalized and encoded variants before forwarding. A native PKCE option
+may still be advertised. Test actual denial, including old bearer tokens
+and WebSocket sessions. Check that anonymous
 requests disclose no version, readiness or internal state.
 
 Set and verify an explicit short ID token lifetime and clock leeway. Cap

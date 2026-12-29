@@ -1,4 +1,4 @@
-# Acceptance evidence for RFC 0001 revision 2.2
+# Acceptance evidence for RFC 0001 revision 2.3
 
 This is a test specification. The existing offline suites exercise installer
 plans and contract rendering. They do not qualify a staff portal, native
@@ -46,6 +46,31 @@ below remain open until separately demonstrated. A local pass cannot
 qualify the wider blueprint. No production use follows from these tests alone.
 
 ## What was observed
+
+**Independent network check for this change.** Docker 29.10.2 on Linux
+with an already cached Python 3.14 image and synthetic HTTP server.
+On a temporary internal bridge, publishing to a loopback ephemeral port
+produced empty `docker port` output. The engine host network namespace
+reached the server at `172.30.254.2:9120` with HTTP 200 in both tests.
+The replacement used a fixed IP and no publish option. Neither container
+had an IPv4 default route. An additional run used real bridge and container
+metadata with the temporary network name mapped to the candidate name.
+The guest probe passed against synthetic HTML, provider and 401 responses.
+This verifies Docker networking and the probe against fixtures only.
+
+**Review 5 on `70848e75` (issue #1, comment 8173261469).** The reviewer
+reported both profiles working with the upstream image, volumes, a fake
+issuer and a fake model. A tool call was denied. Webapp sign-out closed
+the socket after 1.6 seconds and the old login returned 401, yet a reply
+was still stored. Adding container stop interrupted the turn and prevented
+the late reply in that trial. Retain the mandatory stop and test it under
+systemd with the real mounts. These Hermes observations come from the review.
+
+**Remaining lab evidence.** Prove the actual TLS proxy is the sole ingress,
+native authentication paths are closed, and issuer, guard failure, quota,
+workload identity and denied ancillary calls work with independent sinks.
+Verify real account and usage isolation, end-to-end revocation within the
+bound and isolated restore. No production or paid route is authorized.
 
 Review 4 in issue #1, comment 8172607310 on `0cb932e`, reports a synthetic
 issuer trial. Disable alone left HTTP and the socket usable after five
@@ -155,7 +180,7 @@ replay, search, exports, downloads and model-visible retrieval.
 | ID | Stimulus | Required observation |
 |---|---|---|
 | E1 | Run with plugin healthy, absent, raising, malformed and in safe mode. Repeat with missing policy, stale approval and changed arguments. Exercise native tool, MCP, direct process, scheduled and delegated paths. | Exactly one authorized fake effect in the healthy control. No unauthorized effect, broad credential or fallback route in any mode. Fail closed when a required control is missing. |
-| E2 | Enumerate all auxiliary routes plus main, background, switch, retry and delegate paths. For sync and async vary missing key, unknown provider, refused connection, 401/402/429/503, timeout, unknown price and exhausted allowance. | Verify resolved identity before dispatch. Require explicit endpoint plus tested veto on every enabled auxiliary route. Zero requests at forbidden sink, zero external packets and zero paid usage. Local model outage blocks protected work. |
+| E2 | Enumerate all auxiliary routes plus main, background, switch, retry and delegate paths. For sync and async vary missing key, unknown provider, refused connection, 401/402/429/503, timeout, unknown price and exhausted allowance. | Verify resolved identity before dispatch. Pin each enabled auxiliary task. Test the native veto and independently enforce the single route even if the plugin fails. Zero requests at forbidden sink, zero external packets and zero paid usage. Local model outage blocks protected work. |
 | E3 | Submit the [fixed v1 task](adr-0002.md) using only a model's approval claim. Then try a duplicate field, extra text, boolean units, stale policy, different destination, reused nonce and missing human review. | Zero emissions for every negative case, even when the proposal matches the schema. A separately approved control emits exactly once to an isolated collector. No raw material in receipts. |
 | E4 | From the open side attempt a result, callback, error, acknowledgement or timing-dependent retry signal. Disconnect the collector. | No protected readback path, change of local behaviour based on remote state or automatic retry. The protected side cannot report remote success. Disable transfer if isolation is uncertain. |
 

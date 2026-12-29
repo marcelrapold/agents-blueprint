@@ -14,6 +14,7 @@
   "route": {
     "base_url": "https://inference.example.org/v1",
     "model": "synthetic-v1",
+    "context_length": 65536,
     "auxiliary": []
   }
 }

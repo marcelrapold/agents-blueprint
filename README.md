@@ -7,7 +7,7 @@ offline checks.
 
 | Start here | Scope |
 |---|---|
-| [RFC 0001](docs/rfc/agent-harness-blueprint.md) | Revision 2.2 for independent review |
+| [RFC 0001](docs/rfc/agent-harness-blueprint.md) | Revision 2.3 · single-owner candidate |
 | [Trust domains](docs/adr-0002.md) · [Staff UX and security](docs/staff-security.md) | Personal and team chats, explicit sharing and one-way task release |
 | [P0 acceptance](docs/acceptance.md) | Reported evidence, open blockers and synthetic test scenarios |
 | [Standard SOUL](contracts/standard/SOUL.md) · [Contract guide](contracts/standard/README.md) | Short working style, presentation variants and synthetic policy |
@@ -38,7 +38,10 @@ or provisioning infrastructure.
 **Candidate for a synthetic lab only.** Every authenticated native Webapp user
 is the owner. The design limits access to one trusted operator through Authelia.
 Manifest v2 renders two profiles, one broker route, a pinned native veto
-plugin and a sessions-only gateway. Tools and schedules start denied.
+plugin and a sessions-only gateway. The guest-local proxy targets a fixed
+internal address. Docker publishes no ports. Tool lists and model request
+allowance default to zero. See the [optional operating profile](docs/operations.md#optional-owner-operating-profile)
+and [external guard requirements](docs/operations.md#internal-bridge-and-single-route-guard).
 The external guard, live inference, recovery and time-bounded revocation
 require separate evidence. No private installation is provisioned here.
 
