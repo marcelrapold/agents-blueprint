@@ -7,7 +7,7 @@ offline checks.
 
 | Start here | Scope |
 |---|---|
-| [RFC 0001](docs/rfc/agent-harness-blueprint.md) | Revision 2 for independent review |
+| [RFC 0001](docs/rfc/agent-harness-blueprint.md) | Revision 2.1 for independent review |
 | [Trust domains](docs/adr-0002.md) · [Staff UX and security](docs/staff-security.md) | Personal and team chats, explicit sharing and one-way task release |
 | [P0 acceptance](docs/acceptance.md) | Reported evidence, open blockers and synthetic test scenarios |
 | [Standard SOUL](contracts/standard/SOUL.md) · [Contract guide](contracts/standard/README.md) | Short working style, presentation variants and synthetic policy |
@@ -28,8 +28,10 @@ without upstream source modifications.
 
 **Review status.** Three gates remain open. Prove OS isolation, access
 revocation across live streams and external enforcement during plugin failure.
-The branded staff portal is required and remains a design. Keep staff off the
-native owner UI. Require independent design review, owner acceptance and
+The blueprint defines a staff portal, team chats and routing across trust
+domains. The single-owner installation uses only the native operator UI
+and one gateway. Its long-term goal is independent parallel operation
+without a cutover. Require independent design review, owner acceptance and
 separate operational approval before creating private installation repositories
 or provisioning infrastructure.
 

@@ -1,4 +1,4 @@
-# Acceptance evidence for RFC 0001 revision 2
+# Acceptance evidence for RFC 0001 revision 2.1
 
 This is a test specification. The existing offline suites exercise installer
 plans and contract rendering. They do not qualify a staff portal, native
@@ -10,6 +10,21 @@ a design decision or an unavailable probe cannot close a gate.
 | P0-1 · OS and trust-domain isolation | Open. No demonstrated boundary between two live domains. | Independent inspection and negative access tests for processes, stores, network and credentials. Prove the allowed local path too. |
 | P0-2 · Revocation | Blocked. A previously authorized native socket survived token expiry in the reported trial. Staff controls remain unproven. | Under load and failure, measure the last delivery, last accepted effect, disconnect and failed reconnect on **every** gateway. |
 | P0-3 · Independent enforcement | Blocked. Auxiliary routes reached an unintended provider in the reported trials. External controls remain unproven. | Observe actual requests and effects at independent sinks in normal, degraded and safe modes. |
+
+## Single-owner acceptance before parallel operation
+
+Use two agents on one gateway, one owner and an isolated stand-in for an
+existing installation. Run these three checks with synthetic data only.
+
+| Gate | Probe | Pass condition |
+|---|---|---|
+| P0-1 | Try cross-installation reads and writes in both directions. Probe staff, team, second-gateway and transfer paths directly. Stop the candidate. | Separate identities, stores and networks. Every excluded path is closed. The existing stand-in continues unchanged. |
+| P0-2 | Repeat R1–R4 for the owner on the one gateway. Disable the owner during an active socket and retry after restart. | All enabled transports meet the proposed deadline. Old credentials cannot reconnect. Confirm disabled transports deny access. |
+| P0-3 | Run E1–E2. Deliver a duplicate synthetic event to both installations, then remove the enforcement plugin and retry. | Only the designated writer records one permitted effect. No second write, unauthorized dispatch or paid request. |
+
+Keep staff, additional gateways and one-way transfer disabled. Their tests
+below remain open until separately demonstrated. A local pass cannot
+qualify the wider blueprint. No production use follows from these tests alone.
 
 ## What was observed
 

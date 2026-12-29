@@ -1,6 +1,6 @@
 # RFC 0001 — Upstream-first self-hosted agent platform blueprint
 
-**Revision 2 · candidate for independent design review.** This community proposal does not constitute upstream certification, release approval or deployment consent. The staff portal and security controls below are requirements. The current operator installer does not implement them.
+**Revision 2.1 · candidate for independent design review.** This community proposal does not constitute upstream certification, release approval or deployment consent. Staff collaboration and multi-gateway routing are blueprint requirements. The single-owner installation excludes both.
 
 ## 1. Core decisions
 
@@ -21,7 +21,7 @@ Research baseline: [Hermes v1.1.2](https://github.com/NousResearch/hermes-agent/
 
 Critical distinction: Hermes documents a [one-owner Webapp model](https://github.com/NousResearch/hermes-agent/blob/v1.1.2/apps/docs/content/en/user-guide/features/webapp-auth.md#one-owner-per-hermes). Authentication via OIDC (e.g. Entra ID or Authelia) is not per-object authorization. Native operator access is restricted to the appropriate trusted administrators. Ordinary employees should receive a genuinely restricted server-side API; UI filtering alone is not access control.
 
-The branded staff portal is a required milestone. Its backend is the only staff path to the native API server. Enforce current identity, group, agent, gateway, session and object permissions server-side. Keep operator credentials and the native owner UI outside the staff path. No terminal, unrestricted tool forwarding or direct access to native storage.
+Staff access requires the branded portal. Its backend is the only staff path to the native API server. Enforce current identity, group, agent, gateway, session and object permissions server-side. Keep operator credentials and the native owner UI outside the staff path. No terminal, unrestricted tool forwarding or direct access to native storage.
 
 - Start a personal chat private to the current user and agent. A team conversation is an explicit collaborative mode with its own native session. Team members can contribute when authorized.
 - A separate sharing action publishes a reviewed result or a bounded selection of historical turns, including an explicit whole-history option. Nothing silently widens access to the private conversation. Attachments and tool outputs require separate decisions.
@@ -87,7 +87,7 @@ Qualify the short identity first on each exact route. Author a variant only for 
 This text updates the draft in place following Review 3 in issue #1 (baseline `dd29887`). The [architecture decision](../adr-0002.md) and [staff UX and security contract](../staff-security.md) are normative parts of this revision. The [acceptance scenarios](../acceptance.md) distinguish proposed tests from observed results.
 
 1. Obtain independent review against one exact commit, including the scenarios and unresolved assumptions. The repository owner records design acceptance. Multiple assistants using one account cannot supply independent approval identities.
-2. A separate explicit operational go is required before creating any private installation repository or provisioning a VM. The first proposed isolated pilot uses two agents on one gateway within one trust domain and synthetic data only.
-3. Demonstrate the three P0 gates and local readiness under controlled conditions before enabling real users, external effects or production data. Require a distinct local release decision and a tested recovery path. Existing installations retain their own parity and migration gates.
+2. A separate explicit operational go is required before creating any private installation repository or provisioning a VM. The first isolated pilot uses synthetic data, one trusted owner, two agents and one gateway in one VM. Use the native operator UI only. Keep staff access, team chat, additional gateways and cross-domain transfer disabled.
+3. Demonstrate all three P0 gates for the enabled scope and prove excluded paths are closed. Verify local readiness under controlled conditions before enabling real users, external effects or production data. Require a distinct local release decision and a tested recovery path. The intended operating model is long-term parallel operation with no cutover. Keep state and credentials separate. Assign each external trigger and effect to one writer. Stopping the new installation must leave existing operations unaffected.
 
 Reviewers should identify the smallest failing scenario for each proposed change. In particular, challenge the sharing preview, post-revocation delivery bound, gateway isolation and release of a reduced task when no return channel exists.

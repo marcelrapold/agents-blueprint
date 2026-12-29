@@ -1,8 +1,9 @@
 # Staff UX and security contract · revision 1
 
 Normative design for [RFC 0001](rfc/agent-harness-blueprint.md). Implementation
-and runtime qualification are pending. This contract applies on every
-gateway, including the single-domain configuration in [ADR 0002](adr-0002.md).
+and runtime qualification are pending. Staff controls apply wherever staff access is enabled, even on one gateway.
+The [single-owner configuration](adr-0002.md) excludes staff access.
+Operator revocation in section 4 still applies.
 
 ## 1. What a user can see and do
 
