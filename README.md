@@ -7,7 +7,9 @@ offline checks.
 
 | Start here | Scope |
 |---|---|
-| [RFC 0001](docs/rfc/agent-harness-blueprint.md) | Original discussion draft preserved for review |
+| [RFC 0001](docs/rfc/agent-harness-blueprint.md) | Revision 2 for independent review |
+| [Trust domains](docs/adr-0002.md) · [Staff UX and security](docs/staff-security.md) | Personal and team chats, explicit sharing and one-way task release |
+| [P0 acceptance](docs/acceptance.md) | Reported evidence, open blockers and synthetic test scenarios |
 | [Standard SOUL](contracts/standard/SOUL.md) · [Contract guide](contracts/standard/README.md) | Short working style, presentation variants and synthetic policy |
 | [Operator pilot](docs/operations.md) · [ADR 0001](docs/adr-0001.md) | Proxmox VE, isolated Linux VM and Authelia OIDC |
 | [Evaluation plan](contracts/standard/evaluation.md) | Proposed blind comparison, subject to separate approval |
@@ -19,19 +21,20 @@ independently [adopt a verified release](docs/releases-and-overlays.md).
 Keep local contracts in independent private overlay repositories. Public
 forks are for public contributions only.
 
-The repository starts with its own history. The original RFC retains historical
-references to the earlier review location. New decisions belong in this
+The repository starts with its own history. New decisions belong in this
 project's [issue tracker](https://github.com/marcelrapold/agents-blueprint/issues). The implementation uses pinned
 [Nous Research Hermes Agent v1.1.2](https://github.com/NousResearch/hermes-agent/tree/d8778557d325ba4ad5c7da02ec9717c7e7b72e66)
 without upstream source modifications.
 
-**Review status.** The group-scoped portal is a required separate design
-milestone. The current installer covers one trusted operator only. Keep staff
-off the native owner UI. Complete independent blueprint review before building
-installation-specific repositories or provisioning infrastructure.
+**Review status.** Three gates remain open. Prove OS isolation, access
+revocation across live streams and external enforcement during plugin failure.
+The branded staff portal is required and remains a design. Keep staff off the
+native owner UI. Require independent design review, owner acceptance and
+separate operational approval before creating private installation repositories
+or provisioning infrastructure.
 
 **Candidate for a synthetic lab only.** Every authenticated native Webapp user
-is the owner. The pilot admits one trusted operator through Authelia. There is
+is the owner. The design limits access to one trusted operator through Authelia. There is
 no staff access, tenant isolation within the VM, provider setup or live deployment.
 
 ## Try it without privileges

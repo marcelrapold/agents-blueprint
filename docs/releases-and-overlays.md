@@ -13,7 +13,8 @@ by following the example layout.
 | Generic code, schemas, synthetic tests, migration instructions, release metadata | Reviewed release lock, local agent contracts, policy mappings, branding, integration references, parity suite and decisions | Secret values, identity sessions, transcripts, tool results, operational logs and encrypted backups |
 
 Each organization starts an empty private repository outside the public
-fork network after separate authorization. Import a verified release as a
+fork network only after independent blueprint review, owner acceptance and
+a separate explicit operational decision. Import a verified release as a
 read-only dependency. A private overlay must never be a branch of the public
 project. Local changes travel back only through the
 [neutral contribution process](../CONTRIBUTING.md).
@@ -35,7 +36,24 @@ or change a dependency pin during rendering. Reject unknown fields and
 ambiguous precedence. A local tool needs its own authorization outside the
 model. Render into a staging area. Never edit the imported artifact in place.
 
-## Publish a version
+## First manual pilot release
+
+For one isolated pilot, use a signed annotated tag pointing to the exact
+reviewed blueprint commit. Include the upstream revision, platform, immutable
+image digest, compatible overlay and policy versions and recovery instructions
+in the signed message. Verify the signer against local trust and verify image
+provenance independently before use. Pin the signed tag object and image in a
+local lock. Demonstrate parity and rollback in isolation. Record the owner's
+decision separately from technical review. Never infer two independent approvals
+from two comments by the same account.
+
+This minimum covers a manually selected pilot only. Use the same local safety
+checks below, binding the lock to the signed tag object for this stage. Any
+missing verification keeps the pilot blocked. No automatic discovery.
+Record whether independent rebuilds match. Require reproducible builds as a
+promotion gate once a reproducible image process has been demonstrated.
+
+## Expanded release procedure
 
 1. The maintainer records the reviewed commit, exact upstream pin and supported
    platforms. Require independent approval of the final candidate, passing
@@ -46,8 +64,9 @@ model. Render into a staging area. Never edit the imported artifact in place.
    decision even when the schema is unchanged. Keep the contract, runtime and
    blueprint versions independently pinned.
 3. Build from a clean public checkout. Record build tools and locks, licence
-   inventory, SBOM, test evidence and provenance. Rebuild independently and
-   compare artifact digests. Resolve mismatches before promotion.
+   inventory, SBOM, test evidence and provenance. Once reproducibility is
+   demonstrated, rebuild independently, compare digests and resolve any
+   mismatch before promotion. Never claim reproducibility without evidence.
 4. Sign the immutable release manifest and tag using a reviewed signing
    identity. Bind version, source commit, platform, artifact name, byte length,
    SHA-256, build provenance, upstream revision, supported schemas, minimum
@@ -59,7 +78,7 @@ model. Render into a staging area. Never edit the imported artifact in place.
 
 ## Pull a version locally
 
-The local release lock must record the verified manifest digest, signer
+For the expanded procedure the lock records the verified manifest digest, signer
 identity, version, source commit, platform artifact digest and length, upstream
 pin, policy and contract versions and the previous approved lock. Store the
 trust policy outside the artifact. Fetching a checksum from the same location

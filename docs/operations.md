@@ -1,5 +1,9 @@
 # Operator runbook · candidate 1
 
+Keep remote ingress closed. [Review evidence and P0 gates](acceptance.md)
+apply to this candidate. The following procedure requires separate lab
+approval. The examples do not authorize provisioning.
+
 ## 1. Prepare the isolation boundary
 
 Use a dedicated lab node with [qm](https://pve.proxmox.com/pve-docs/qm.1.html),
@@ -35,6 +39,9 @@ and [installation guide](https://github.com/NousResearch/hermes-agent/blob/d8778
 Obtain a signed artifact through the local release process and verify signature,
 source revision, build inputs, SBOM and digest **before** running it. Stage in
 the guest's local Docker store with RepoDigests intact. No pull occurs in apply.
+For this candidate use an approved private registry copy with a fully qualified
+name and verify provenance for the exact staged digest. The short Docker Hub
+name observed during review cannot pass the current manifest comparison.
 The probe checks /etc/hermes/image-provenance.json and Python SQLite >=3.51.3
 (conservative [WAL fix](https://sqlite.org/wal.html#the_wal_reset_bug) floor).
 An upstream build with a fallback null revision is rejected. No concrete image
@@ -97,7 +104,16 @@ Forward HTTPS and WebSocket upgrades to 127.0.0.1:9120. Restrict Host and Origin
 to the declared origin, strip client forwarding and identity headers and set
 trusted Host and X-Forwarded-Proto=https yourself. Disable callback query-string
 logging and caching. No direct port or public tunnel. Test with isolated lab
-identities before allowing any real use.
+identities before allowing any real use. Block `/api/status` and unapproved
+routes at the proxy, including normalized path variants. Check that anonymous
+requests disclose no version, readiness or internal state.
+
+Set and verify an explicit short ID token lifetime and clock leeway. Cap
+absolute connection lifetime at ingress even during continuous traffic.
+Idle timeouts alone cannot enforce this. Require an independent live
+authorization check and test the [revocation bound](staff-security.md)
+across active connections. Verify that long-lived sessions cannot renew
+with stale identity data. The installer supplies none of these controls.
 
 - Anonymous HTTP and WebSocket clients cannot access protected state. No
   password, bearer shortcut, alternate provider or unprotected dashboard.
@@ -111,6 +127,21 @@ identities before allowing any real use.
 - Verify no traffic reaches a provider. Check read-only config, mounts, file
   ownership, actual effective image and clean shutdown. Record measured
   recovery times. These are pending lab gates, not results of the offline tests.
+
+### Emergency revocation
+
+Disable the account at the authority. Immediately close ingress on every
+affected gateway, terminate active connections and stop the service inside
+each affected VM with `systemctl stop hermes-pilot.service`. Verify the unit
+stays inactive, no process or listener survives, old sessions cannot reconnect
+and queued effects are fenced. Keep the environment isolated if any gateway
+cannot confirm. Invalidate outstanding sessions and reconcile work before a
+separately approved restart. Manual intervention cannot prove the time bound.
+
+Use the systemd stop operation for all planned shutdowns. A direct container
+stop can result in exit code 1 and a restart under `Restart=on-failure`.
+The candidate lacks `--init`. Qualify child reaping, shutdown and restart
+behaviour with a reviewed init configuration before activation.
 
 ## 5. Backup, recovery and rollback
 
@@ -133,8 +164,12 @@ python3 -IB pilot.py plan /root/pilot.json restore --restore-id 9600 --archive /
 Repeat with apply and --confirm RESTORE_HASH after inspection.
 [qmrestore](https://pve.proxmox.com/pve-docs/qmrestore.1.html) uses a fresh
 identity. The following step removes net0 and disables autostart. A failure
-between these steps can leave the original network definition. Do not boot
-until independently verifying no NIC or passthrough, no autostart and full
+between these steps can leave the original network definition. Keep the
+node externally isolated. Repeating restore on the occupied target will
+fail. Require an independently reviewed, repeatable quarantine step that
+checks the restore identity before changing that target. This recovery step
+is pending implementation. Never reuse an unrelated occupied target. Do not
+boot until independently verifying no NIC or passthrough, no autostart and full
 isolation. Boot only offline. Check state, SQLite integrity including WAL,
 session invalidation and outstanding effects before any promotion. For
 rollback, approve a compatible previous release and restore point, fence the

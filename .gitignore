@@ -7,6 +7,9 @@
 !docs/
 !docs/operations.md
 !docs/adr-0001.md
+!docs/adr-0002.md
+!docs/staff-security.md
+!docs/acceptance.md
 !docs/rfc/
 !docs/rfc/agent-harness-blueprint.md
 !contracts/
