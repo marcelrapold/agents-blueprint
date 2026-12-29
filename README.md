@@ -1,9 +1,27 @@
-# Private Hermes operator pilot
+# Agents Blueprint
 
-An independent deployment blueprint for one isolated Linux VM on Proxmox VE.
-This repository retains earlier fork history and the [original RFC](docs/rfc/agent-harness-blueprint.md).
-The runtime comes from [Nous Research Hermes Agent v1.1.2](https://github.com/NousResearch/hermes-agent/tree/d8778557d325ba4ad5c7da02ec9717c7e7b72e66).
-No upstream source modifications, embedded company configuration or shared control plane.
+A portable agent contract and a deployment candidate for a private operator
+workspace. Each installation keeps its own identities, policies, data and
+approval process. The shared project contains only neutral examples and
+offline checks.
+
+| Start here | Scope |
+|---|---|
+| [RFC 0001](docs/rfc/agent-harness-blueprint.md) | Original discussion draft preserved for review |
+| [Standard SOUL](contracts/standard/SOUL.md) · [Contract guide](contracts/standard/README.md) | Short working style, presentation variants and synthetic policy |
+| [Operator pilot](docs/operations.md) · [ADR 0001](docs/adr-0001.md) | Proxmox VE, isolated Linux VM and Authelia OIDC |
+| [Evaluation plan](contracts/standard/evaluation.md) | Proposed blind comparison, subject to separate approval |
+
+The repository starts with its own history. The original RFC retains historical
+references to the earlier review location. New decisions belong in this
+project's [issue tracker](https://github.com/marcelrapold/agents-blueprint/issues). The implementation uses pinned
+[Nous Research Hermes Agent v1.1.2](https://github.com/NousResearch/hermes-agent/tree/d8778557d325ba4ad5c7da02ec9717c7e7b72e66)
+without upstream source modifications.
+
+**Review status.** The group-scoped portal is a required separate design
+milestone. The current installer covers one trusted operator only. Keep staff
+off the native owner UI. Complete independent blueprint review before building
+installation-specific repositories or provisioning infrastructure.
 
 **Candidate for a synthetic lab only.** Every authenticated native Webapp user
 is the owner. The pilot admits one trusted operator through Authelia. There is
@@ -18,6 +36,7 @@ python3 -IB pilot.py plan pilot.example.json clone
 python3 -IB pilot.py plan pilot.example.json install
 python3 -IB pilot.py idp pilot.example.json
 python3 -B -m unittest -v test_pilot
+python3 -IB contracts/standard/test_contract.py -v
 ```
 
 Plan and idp operate entirely on local input. The example cannot be applied.
@@ -37,5 +56,4 @@ No hosted workflows are included.
 The [standard contract candidate](contracts/standard/README.md) adds an
 opt-in [SOUL.md](contracts/standard/SOUL.md), a synthetic policy fixture,
 offline rendering checks and a [paired evaluation plan](contracts/standard/evaluation.md).
-It does not change VM provisioning or activate a profile. Run
-`python3 -IB contracts/standard/test_contract.py -v` from the repository root.
+It does not change VM provisioning or activate a profile.
