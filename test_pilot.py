@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch, Mock
 import pilot as p
@@ -28,6 +29,7 @@ class Tests(unittest.TestCase):
         self.c.update(template_sha256=p.digest(TEMPLATE.encode()),
                       issuer="https://auth.pilot.test", origin="https://web.pilot.test",
                       image="registry.pilot.test/hermes@sha256:" + "a"*64)
+        self.c["route"].update(base_url="https://inference.pilot.test/v1", model="offline-v1")
         self.e = p.auth(self.c)
         self.calls = []
         self.occupied = []
@@ -73,7 +75,7 @@ class Tests(unittest.TestCase):
     def test_invalid_manifest(self):
         p.validate(self.c, True)
         for field, bad in [("vmid", True), ("vmid", 9000), ("bridge", "vmbr0"),
-                           ("image", "image:latest"), ("version", 2), ("issuer", "http://id.test"),
+                           ("image", "image:latest"), ("version", 3), ("issuer", "http://id.test"),
                            ("client", "-x"), ("operator", "*"), ("secret", "unexpected"),
                            ("origin", self.c["issuer"]), ("origin", "https://x.test/auth?abc"),
                            ("operator", "a\nb"), ("storage", "--force")]:
@@ -160,25 +162,29 @@ class Tests(unittest.TestCase):
         self.assertFalse(any("start" in step for step in self.calls))
 
     def test_guest_repeat_and_drift(self):
-        files = {p.ROOT / "owner": p.identity(self.c),
-                 p.ROOT / "config.yaml": p.dump(p.config(self.c)), p.UNIT: p.service(self.c)}
-        with patch.object(p, "image_check"), patch.object(p, "safe"), \
-             patch.object(Path, "exists", return_value=True), \
-             patch.object(Path, "read_text", autospec=True, side_effect=lambda x, **kw: files[x]), \
-             patch.object(os.path, "lexists", return_value=False) as exists:
-            p.guest(self.c, "install", self.e, self.fake)
+        network = [dict(Name=p.NETWORK, Internal=True, Driver="bridge", EnableIPv6=False, Containers={})]
+        def fake(*args):
+            self.calls.append(args)
+            return json.dumps(network) if "network" in args else ""
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(p, "image_check"), \
+             patch.object(p, "safe"), patch.object(os, "chown", create=True), \
+             patch.multiple(p, ROOT=Path(tmp)/"conf", DATA=Path(tmp)/"state", UNIT=Path(tmp)/"unit"):
+            for _ in range(2):
+                p.guest(self.c, "install", self.e, fake)
             self.assertEqual(self.calls, [])
-            p.guest(self.c, "activate", self.e, self.fake)
-            self.assertEqual(self.calls[1][1], "enable")
+            p.guest(self.c, "activate", self.e, fake, p.boundary(self.c))
+            self.assertIn(("systemctl", "start", "unit"), self.calls)
             self.calls.clear()
-            exists.return_value = True
+            for path in (p.DATA/"reviewer"/".env", p.ROOT/"plugins"/"extra", p.ROOT/"empty"/"x"):
+                path.write_text("unexpected")
+                with self.assertRaises(ValueError):
+                    p.guest(self.c, "activate", self.e, fake, p.boundary(self.c))
+                path.unlink()
+            (p.ROOT/"reviewer"/"SOUL.md").write_text("drift")
             with self.assertRaises(ValueError):
-                p.guest(self.c, "activate", self.e, self.fake)
-            exists.return_value = False
-            files[p.UNIT] += "drift"
-            with self.assertRaises(ValueError):
-                p.guest(self.c, "activate", self.e, self.fake)
-            self.assertEqual(self.calls, [])
+                p.guest(self.c, "activate", self.e, fake, p.boundary(self.c))
+            self.assertFalse(any(c[0] == "systemctl" for c in self.calls))
 
     def test_artifact(self):
         meta = dict(RepoDigests=[self.c["image"]], Os="linux", Architecture="amd64", Config=dict(Env=[]))

@@ -25,3 +25,5 @@
 !contracts/standard/policy.example.json
 !CONTRIBUTING.md
 !docs/releases-and-overlays.md
+!route_guard.py
+!test_owner.py

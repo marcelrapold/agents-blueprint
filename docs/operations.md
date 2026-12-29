@@ -1,4 +1,4 @@
-# Operator runbook · candidate 1
+# Operator runbook · candidate 2
 
 Keep remote ingress closed. [Review evidence and P0 gates](acceptance.md)
 apply to this candidate. The following procedure requires separate lab
@@ -8,22 +8,23 @@ approval. The examples do not authorize provisioning.
 
 Use a dedicated lab node with [qm](https://pve.proxmox.com/pve-docs/qm.1.html),
 pvesh, Python 3.11+ and local administrator access. Use a trusted root-owned
-copy of these files on host and guest. Keep the manifest and all approvals
+copy of pilot.py and its pinned route_guard.py sibling on host and guest. Keep the manifest and all approvals
 in a separate root-only directory. Never run as root from a writable checkout.
 Do not put tokens, keys, passwords or cookie material into any input.
 
 Prepare an offline reviewed, stopped Linux amd64 cloud-init template with
 a local disk, cloud-init drive, unique machine identity on first boot, no
 network device, no autostart, no live credentials, no host passthrough and no
-custom hooks. Include systemd, Python 3.11+, Docker Engine >=28 and a preapproved
+custom hooks. Include systemd, Python 3.11+, GNU timeout and xargs, Docker Engine >=28 and a preapproved
 local console provisioning path. Reserve UID/GID 10001 exclusively. Use at
 least 32 GiB of disk. Check free space and 4 cores / 8 GiB capacity first.
 Use a separate private DHCP bridge with upstream firewall enforcement.
-Deny inbound by default. Permit console management, necessary DNS/NTP and the
-exact HTTPS IdP destination only. Deny hypervisor, metadata, lateral traffic,
-SMTP, model and tool egress, including IPv6 and Docker forwarding. Enforce
-at the network boundary outside the guest. The NIC firewall flag alone cannot
-establish these rules. Confirm no automatic backup notifications leave the lab.
+Default deny. Separate host management and local DNS/time services from
+the application. Allow only the exact HTTPS issuer and one reviewed inference
+broker, initially a synthetic sink. Deny direct providers, other services,
+metadata, lateral traffic, IPv6 bypass and unapproved forwarding. Enforce
+outside the workload and at the upstream firewall. Test DNS and redirect
+bypass. No backup notifications may leave the lab.
 
 Copy pilot.example.json outside the tree. Set template and an unused VM ID,
 bridge, VM and backup stores, private HTTPS issuer and origin without a trailing
@@ -46,6 +47,48 @@ The probe checks /etc/hermes/image-provenance.json and Python SQLite >=3.51.3
 (conservative [WAL fix](https://sqlite.org/wal.html#the_wal_reset_bug) floor).
 An upstream build with a fallback null revision is rejected. No concrete image
 digest or verified build is distributed here.
+
+### Single-owner configuration
+
+Use manifest v2 for a fresh installation. Existing v1 manifests retain host
+operations only. Never install over existing homes. Keep the exact manifest
+with the backup. A changed route changes the installation identity.
+
+- The default home and `profiles/reviewer` have distinct read-only SOUL and
+  config files, writable state and one owner. Only the default profile
+  configures the Webapp. Check the live gateway reports exactly these two
+  served profiles. Verify the selected identity once per fresh and resumed
+  prompt using a fake provider. Both profiles share a trust domain.
+- Pin `route.base_url` to an approved HTTPS broker ending in `/v1` and
+  `route.model` to a versioned alias such as `synthetic-v1`. Verify its
+  immutable backend mapping independently. An optional private overlay
+  `route.credential_ref` is a broker handle of the form `broker:<label>`.
+  The plan carries its digest. Resolve credentials only at the broker.
+  A missing binding permits only a synthetic sink. A stale or unknown
+  binding denies dispatch. Never put a provider credential in the image,
+  manifest, session or guest. Deny direct login and shared OAuth pools.
+- Default `route.auxiliary` to `[]`. The sole opt-in is
+  `["title_generation"]`, pinned to the same endpoint and model with an
+  empty fallback chain. All other tasks use a forbidden path and model.
+  Disable known automatic callers. This pin has no universal off switch.
+  The native plugin vetoes fallback after classification and blocks tools.
+  It cannot prevent initial selection, survive safe mode or prove a request
+  came from an allowed task.
+- The independently managed guard must verify the exact destination, POST
+  path, model, authenticated workload, permitted lane, veto readiness and
+  quota before forwarding. Deny the disabled path, redirects and anything
+  ambiguous. If the gateway cannot attest lane or veto health, keep
+  inference closed. Zero paid requests. A network allowlist alone cannot
+  distinguish two requests to the same endpoint.
+- Pre-stage the dedicated empty internal Docker bridge `pilot-isolated`
+  with IPv6 off. Provide only restricted access to approved local relays
+  for issuer and broker. Block other bridge-host services. Verify full TLS,
+  DNS restrictions, effective routing and loopback publication in isolation.
+  The installer checks bridge metadata. It does not build relays or filters.
+- Independently export the effective guard policy as a root-only JSON object
+  matching `plan ... activate`'s `required_guard`. Never copy the proposal
+  as evidence. The equality check cannot authenticate the export or prove
+  runtime enforcement. Require a separate denial test at the network edge.
 
 ## 2. Provision on the host
 
@@ -76,7 +119,7 @@ python3 -IB pilot.py verify-idp /root/pilot.json --evidence /root/approved-subse
 python3 -IB pilot.py plan /root/pilot.json install
 python3 -IB pilot.py apply /root/pilot.json install --confirm INSTALL_HASH --evidence /root/approved-subset.json
 python3 -IB pilot.py plan /root/pilot.json activate
-python3 -IB pilot.py apply /root/pilot.json activate --confirm ACTIVATE_HASH --evidence /root/approved-subset.json
+python3 -IB pilot.py apply /root/pilot.json activate --confirm ACTIVATE_HASH --evidence /root/approved-subset.json --guard-evidence /root/approved-guard.json
 ```
 
 The idp command emits JSON compatible with YAML. Have the IdP administrator
@@ -90,10 +133,11 @@ configuration. Any extra field or widened rule in this subset fails comparison.
 
 Confirm discovery issuer and HTTPS keys, callback and exact host, TLS trust,
 clock and absence of alternate authentication before activation. Installation
-writes /etc/hermes-pilot/config.yaml, an owner marker, the data directory and
-hermes-pilot.service. Repeating install checks for drift. Activation enables
-startup at guest boot. Inspect the effective unit, environment, image defaults
-and Docker network first. Keep the proxy disabled. Inspect systemctl status,
+writes the bundle under /etc/hermes-pilot, two fresh homes under
+/var/lib/hermes-pilot and hermes-pilot.service. Repeating install checks
+for drift. Inspect mounts, unit, environment and network before activation.
+Activation starts a stopped unit once. No boot enable or automatic restart.
+A running container occupies the bridge and blocks another activation. Keep the proxy disabled. Inspect systemctl status,
 local journal and actual listeners after launch. A successful process start
 alone proves no readiness or authentication property.
 
@@ -110,9 +154,8 @@ requests disclose no version, readiness or internal state.
 
 Set and verify an explicit short ID token lifetime and clock leeway. Cap
 absolute connection lifetime at ingress even during continuous traffic.
-Idle timeouts alone cannot enforce this. Require an independent live
-authorization check and test the [revocation bound](staff-security.md)
-across active connections. Verify that long-lived sessions cannot renew
+Idle timeouts alone cannot enforce this. Test the [revocation bound](staff-security.md)
+across active connections with the emergency procedure below. Verify that long-lived sessions cannot renew
 with stale identity data. The installer supplies none of these controls.
 
 - Anonymous HTTP and WebSocket clients cannot access protected state. No
@@ -130,20 +173,61 @@ with stale identity data. The installer supplies none of these controls.
 
 ### Emergency revocation
 
-Disable the account at the authority. Immediately close ingress on every
-affected gateway, terminate active connections and stop the service inside
-each affected VM with `systemctl stop hermes-pilot.service`. Verify the unit
-stays inactive, no process or listener survives, old sessions cannot reconnect
-and queued effects are fenced. Keep the environment isolated if any gateway
-cannot confirm. Invalidate outstanding sessions and reconcile work before a
-separately approved restart. Manual intervention cannot prove the time bound.
+For the single owner, rehearse this entire sequence within **15 seconds
+from authoritative disable**. A manual sequence is acceptable only if
+measured within that bound. The staff path requires automatic enforcement.
+`python3 -IB pilot.py revoke-plan pilot.example.json` displays the steps
+without running them. The following commands are for a separately approved
+exercise on the affected guest only.
 
-Use the systemd stop operation for all planned shutdowns. A direct container
-stop can result in exit code 1 and a restart under `Restart=on-failure`.
-The candidate lacks `--init`. Qualify child reaping, shutdown and restart
-behaviour with a reviewed init configuration before activation.
+1. Disable the owner at the issuer and immediately fence ingress, pending
+   effects and outgoing traffic. Close active connections. Start timing at
+   disable. Never wait for token expiry.
+2. While the gateway is running, use native `hermes webapp --sign-out`
+   with the same UID and explicit default home. Bound the CLI wait because
+   startup can otherwise take 30 seconds. The timeout stops the client and
+   cannot prove what happened inside the container.
+
+   ```sh
+   /usr/bin/timeout --kill-after=1s 3s /usr/bin/docker exec --user=10001:10001 hermes-pilot /opt/hermes/.venv/bin/hermes -p default webapp --sign-out
+   ```
+
+3. **Always run** `systemctl stop hermes-pilot.service`, including on
+   timeout, missing gateway or CLI error. Initiate stop independently if
+   the deadline is at risk. Disconnect alone cannot cancel a running turn.
+   Verify unit inactive, container and children gone, no writes or queued
+   deliveries, old HTTP session and new ticket denied, old socket closed
+   and denial persists across a controlled restart. A zero exit alone is
+   insufficient. If any check fails, keep the VM isolated and ingress
+   closed. Reconcile committed effects before separate restart approval.
+4. Disable independently signed-in native apps and prove their paths
+   unreachable. Browser sign-out does not cover them. A future exception
+   needs its own revocation test. Verify child reaping and shutdown with
+   Docker `--init`. Use systemd for all stops. The unit targets the captured
+   container ID with a four-second Docker grace period. Missing ID, stuck
+   daemon or surviving process requires independent isolation.
+
+### Parallel operation
+
+Use a fresh installation with no copied sessions, tokens, refresh stores,
+job definitions, memory, queues or writable volumes. The gateway runs
+`--sessions-only`. Verify live `sessions_only=true` at startup and after
+restart. Keep manual Run now and scheduling routes blocked. Never launch
+Desktop or plain `hermes webapp` alongside it. A full gateway can replace
+this restricted owner. Check no other ticker, service or timer is active.
+
+Every scheduled job has exactly one designated writer across installations.
+Keep the candidate's schedule empty and all tool and external effects denied.
+Before any future per-job handover, record the job ID, owner, trigger, last
+completed occurrence and next eligible occurrence. Fence the prior writer,
+drain and reconcile it, then issue a fresh scoped grant to the new one.
+If ownership is uncertain, both stay stopped. Rollback also requires fencing.
+This candidate cannot perform a handover. No system-wide cutover is required.
 
 ## 5. Backup, recovery and rollback
+
+A verified offline restore is mandatory before first use. No real restore
+has been demonstrated by the CLI tests.
 
 Close ingress, drain work, stop the guest service and shut down the VM
 cleanly. Verify the stopped state. Use an encrypted, access-controlled,

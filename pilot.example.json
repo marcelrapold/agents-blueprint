@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "template": 9000,
   "template_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "vmid": 9501,
@@ -10,5 +10,10 @@
   "issuer": "https://id.example.org",
   "origin": "https://pilot.example.org",
   "client": "pilot-native",
-  "operator": "pilot-owner"
+  "operator": "pilot-owner",
+  "route": {
+    "base_url": "https://inference.example.org/v1",
+    "model": "synthetic-v1",
+    "auxiliary": []
+  }
 }

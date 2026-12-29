@@ -1,6 +1,6 @@
 # RFC 0001 — Upstream-first self-hosted agent platform blueprint
 
-**Revision 2.1 · candidate for independent design review.** This community proposal does not constitute upstream certification, release approval or deployment consent. Staff collaboration and multi-gateway routing are blueprint requirements. The single-owner installation excludes both.
+**Revision 2.2 · candidate for independent design review.** This community proposal does not constitute upstream certification, release approval or deployment consent. Staff collaboration and multi-gateway routing are blueprint requirements. The single-owner installation excludes both.
 
 ## 1. Core decisions
 
@@ -84,7 +84,7 @@ Qualify the short identity first on each exact route. Author a variant only for 
 
 ## 8. Decision and independent review
 
-This text updates the draft in place following Review 3 in issue #1 (baseline `dd29887`). The [architecture decision](../adr-0002.md) and [staff UX and security contract](../staff-security.md) are normative parts of this revision. The [acceptance scenarios](../acceptance.md) distinguish proposed tests from observed results.
+This text incorporates Reviews 3 and 4 in issue #1. The single-owner design accepts A1–A3. Use the [bounded native sign-out and stop procedure](../operations.md#emergency-revocation), two profiles on a restricted gateway with independently enforced model routing, and one designated writer per job with no shared credentials or quotas. Require a successful restore before first use. The [owner checks](../acceptance.md#single-owner-acceptance-before-parallel-operation) remain unproven. B4–B6 are mandatory before the corresponding staff or transfer features may open. The [architecture decision](../adr-0002.md) and [staff UX and security contract](../staff-security.md) are normative parts of this revision. The [acceptance scenarios](../acceptance.md) distinguish proposed tests from observed results.
 
 1. Obtain independent review against one exact commit, including the scenarios and unresolved assumptions. The repository owner records design acceptance. Multiple assistants using one account cannot supply independent approval identities.
 2. A separate explicit operational go is required before creating any private installation repository or provisioning a VM. The first isolated pilot uses synthetic data, one trusted owner, two agents and one gateway in one VM. Use the native operator UI only. Keep staff access, team chat, additional gateways and cross-domain transfer disabled.

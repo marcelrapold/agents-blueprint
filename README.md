@@ -7,7 +7,7 @@ offline checks.
 
 | Start here | Scope |
 |---|---|
-| [RFC 0001](docs/rfc/agent-harness-blueprint.md) | Revision 2.1 for independent review |
+| [RFC 0001](docs/rfc/agent-harness-blueprint.md) | Revision 2.2 for independent review |
 | [Trust domains](docs/adr-0002.md) · [Staff UX and security](docs/staff-security.md) | Personal and team chats, explicit sharing and one-way task release |
 | [P0 acceptance](docs/acceptance.md) | Reported evidence, open blockers and synthetic test scenarios |
 | [Standard SOUL](contracts/standard/SOUL.md) · [Contract guide](contracts/standard/README.md) | Short working style, presentation variants and synthetic policy |
@@ -36,8 +36,11 @@ separate operational approval before creating private installation repositories
 or provisioning infrastructure.
 
 **Candidate for a synthetic lab only.** Every authenticated native Webapp user
-is the owner. The design limits access to one trusted operator through Authelia. There is
-no staff access, tenant isolation within the VM, provider setup or live deployment.
+is the owner. The design limits access to one trusted operator through Authelia.
+Manifest v2 renders two profiles, one broker route, a pinned native veto
+plugin and a sessions-only gateway. Tools and schedules start denied.
+The external guard, live inference, recovery and time-bounded revocation
+require separate evidence. No private installation is provisioned here.
 
 ## Try it without privileges
 
@@ -47,11 +50,13 @@ Use Python 3.11+ from this directory. No dependency installation is needed.
 python3 -IB pilot.py plan pilot.example.json clone
 python3 -IB pilot.py plan pilot.example.json install
 python3 -IB pilot.py idp pilot.example.json
-python3 -B -m unittest -v test_pilot
+python3 -IB pilot.py plan pilot.example.json activate
+python3 -IB pilot.py revoke-plan pilot.example.json
+python3 -B -m unittest -v test_pilot test_owner
 python3 -IB contracts/standard/test_contract.py -v
 ```
 
-Plan and idp operate entirely on local input. The example cannot be applied.
+Plan, revoke-plan and idp operate entirely on local input. The example cannot be applied.
 The CLI runs on the target machine, never over a remote management API.
 Keep all real inputs outside this repository. Read the
 [operator runbook](docs/operations.md) before using apply.

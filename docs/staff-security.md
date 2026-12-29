@@ -1,4 +1,4 @@
-# Staff UX and security contract · revision 1
+# Staff UX and security contract · revision 2
 
 Normative design for [RFC 0001](rfc/agent-harness-blueprint.md). Implementation
 and runtime qualification are pending. Staff controls apply wherever staff access is enabled, even on one gateway.
@@ -93,9 +93,19 @@ files, suggestions, search snippets and notifications. Disable shared memory
 or isolate it per scope when privacy cannot be proven. Hiding earlier turns
 in the UI alone cannot prevent their reuse in a reply.
 
+**B4 · Future P0 for shared profiles.** On a multi-user agent disable
+cross-session recall, `session_search`, memory injection and memory writes.
+Deny actual tool execution even when a tool is omitted from discovery.
+Exclude terminal, shell, code execution, file reads, delegation and equivalent
+paths to any Hermes home, transcript database, backups or other users' data.
+A sender-scoped setting is insufficient. If these powers are required, use
+a separate OS-isolated runtime per person for private work. A deliberately
+team-only runtime must be labelled before entry and must never hold private
+history. If neither is possible, keep the feature closed.
+
 ## 4. Revocation contract
 
-**Proposed acceptance bound for review: 15 seconds end to end.** Start at
+**Staff access must be revoked automatically within 15 seconds end to end.** Start at
 the authoritative change, including identity propagation, cache leases,
 fan-out, buffered events and disconnect time. Recheck at least every five
 seconds on live connections, including idle ones. Measure elapsed time with
@@ -110,6 +120,13 @@ a monotonic clock. A local installation may require a tighter bound.
   events plus bounded independent refresh from an authoritative source.
   A token with old claims is insufficient. An unavailable authority,
   stale lease or missing policy fails closed.
+- **B5 · Future P0.** Record each native run ID with its subject, grant,
+  session and gateway before work can cause an effect. On revocation stop
+  every affected run through `POST /v1/runs/{run_id}/stop` and verify a
+  terminal state and absence of later effects. A disconnected client can
+  leave work running. If a path provides no reliable run handle, reject it
+  or isolate and stop its worker. Fence effects locally on lost authority,
+  partition or uncertain stop. Reconcile ambiguous outcomes.
 - On detection, fence queued operations, stop delivery, discard unsent
   buffers and close affected WebSockets, SSE streams and downloads. No new
   protected data or effects after local denial or the deadline, whichever
@@ -120,8 +137,10 @@ a monotonic clock. A local installation may require a tighter bound.
   Keep remaining authorized sessions functional when safely separable.
   A gateway must enforce the deadline locally even if disconnected from
   its coordinator. Never renew a lease from stale upstream claims.
-- Apply the same bound to trusted operator access through a revocation-aware
-  ingress. Limit connection age and token lifetime as defence in depth.
-  Token expiry or revocation alone cannot close an existing socket. Until
-  the bound is proven, keep remote ingress closed. See the [operator
-  emergency procedure](operations.md) and [test scenarios](acceptance.md).
+
+**Single owner.** The same 15-second bound may be met through a measured
+[emergency procedure](operations.md#emergency-revocation) from issuer
+disable through native Webapp sign-out and service stop. Native app logins
+stay disabled. Token expiry alone is insufficient. Keep ingress closed
+until the [active and idle tests](acceptance.md) pass. This manual option
+does not apply to staff.

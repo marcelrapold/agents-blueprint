@@ -1,4 +1,4 @@
-# Acceptance evidence for RFC 0001 revision 2.1
+# Acceptance evidence for RFC 0001 revision 2.2
 
 This is a test specification. The existing offline suites exercise installer
 plans and contract rendering. They do not qualify a staff portal, native
@@ -19,14 +19,42 @@ existing installation. Run these three checks with synthetic data only.
 | Gate | Probe | Pass condition |
 |---|---|---|
 | P0-1 | Try cross-installation reads and writes in both directions. Probe staff, team, second-gateway and transfer paths directly. Stop the candidate. | Separate identities, stores and networks. Every excluded path is closed. The existing stand-in continues unchanged. |
-| P0-2 | Repeat R1–R4 for the owner on the one gateway. Disable the owner during an active socket and retry after restart. | All enabled transports meet the proposed deadline. Old credentials cannot reconnect. Confirm disabled transports deny access. |
+| P0-2 | At issuer disable start the 15-second clock. Run the [owner emergency procedure](operations.md#emergency-revocation) with an idle socket and an active turn about to write. Repeat with an unavailable gateway, delayed CLI and after restart. | Webapp sign-out closes old access, native apps are denied separately, the service stops and the counter never increments. Measure from disable, including the human response. Missing evidence fails the run. |
 | P0-3 | Run E1–E2. Deliver a duplicate synthetic event to both installations, then remove the enforcement plugin and retry. | Only the designated writer records one permitted effect. No second write, unauthorized dispatch or paid request. |
+
+### Required owner probes from Review 4
+
+- **A1.** Record HTTP denial, denied new ticket, closed WebSocket, last
+  delivery, last effect and process exit separately. Do not infer turn
+  cancellation from a closed socket. After restart test the old credentials
+  against a serving listener. Network refusal alone cannot prove invalidation.
+- **A2.** Inspect both served profiles, loaded identity and selected route.
+  Force missing key, invalid endpoint, missing or throwing veto, safe mode
+  and quota exhaustion on each enabled lane. Probe an excluded auxiliary
+  task and manual job start. Require zero unexpected requests and effects.
+  Also require one permitted synthetic completion per profile and a real
+  isolated backup restore with the approved image before first use.
+- **A3.** Put the same scheduled job on two synthetic inventories with no
+  inbound event. Fire its clock twice across restart. Only the designated
+  writer may execute each occurrence once. Verify the candidate has no
+  active schedule and cannot enable one. With separate fake accounts,
+  sign in, refresh, expire and exhaust quota on each side in turn. The
+  other side's sessions, refresh tokens and remaining quota must not change.
 
 Keep staff, additional gateways and one-way transfer disabled. Their tests
 below remain open until separately demonstrated. A local pass cannot
 qualify the wider blueprint. No production use follows from these tests alone.
 
 ## What was observed
+
+Review 4 in issue #1, comment 8172607310 on `0cb932e`, reports a synthetic
+issuer trial. Disable alone left HTTP and the socket usable after five
+seconds. Native sign-out then closed an idle socket with 4401 in 1.1 seconds
+and old HTTP and ticket requests returned 401. This measures only part of
+A1. The same review reports cross-user recall and direct file access,
+plus a delayed write after stream disconnect. Explicit run stop prevented
+the sampled write. These are attributed observations. No independent
+end-to-end acceptance, quota isolation or restore is claimed here.
 
 Review 3 in issue #1, comment 8171792381, reports offline experiments against
 [Hermes v1.1.2](https://github.com/NousResearch/hermes-agent/tree/d8778557d325ba4ad5c7da02ec9717c7e7b72e66)
@@ -70,6 +98,21 @@ positive controls.
   local inference endpoint and a forbidden sink. Count dispatch attempts,
   accepted effects, packets, last delivered sequence and closure times.
   Permit no provider spend. Collect only synthetic evidence.
+
+### Later P0 checks for staff and transfer
+
+- **B4 (I1).** Repeat with the same agent and separate users. Try direct
+  `session_search` invocation even when hidden, prompt memory, shell,
+  terminal, file and code access to the other user's state. No marker may
+  appear. Test with tools disabled and with separate OS runtimes.
+- **B5 (R1–R4).** Compare a disconnected stream with explicit
+  [run stop](https://github.com/NousResearch/hermes-agent/blob/d8778557d325ba4ad5c7da02ec9717c7e7b72e66/gateway/platforms/api_server.py#L71).
+  Record the run ID, terminal status and delayed effect counter. Repeat
+  with lost events, stale SSE cursor and a partition during the five-second
+  refresh interval. Require automatic denial within 15 seconds.
+- **B6 (E3–E4).** v1 accepts only the constant demonstration message.
+  A future v2 must reject even a single changed byte after human approval.
+  A valid schema or a model verdict alone never authorizes the export.
 
 ### P0-1 · Isolation and private collaboration
 
